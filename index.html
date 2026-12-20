@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Implant'GMS Studio — Architecture Modulaire</title>
+  <link rel="stylesheet" href="./css/styles.css">
+  <!-- Librairie PDF.js pour la lecture directe des plans PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Implant'GMS <span>Studio</span></div>
+
+    <div class="toolbar-group">
+      <button id="btnToolFurniture" class="btn tool-btn active" type="button">Pose unitaire</button>
+      <button id="btnToolAuto" class="btn tool-btn" type="button">Calepinage Auto</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="btnExportJson" class="btn" type="button">Sauvegarder JSON</button>
+      <button id="btnImportJson" class="btn" type="button">Charger JSON</button>
+      <input id="inputImportJson" type="file" accept="application/json" hidden>
+      <button id="btnClearItems" class="btn danger-outline" type="button">Vider l'implantation</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <!-- Module 1 : Importation & Échelle -->
+      <section class="panel">
+        <h2>1. Plan &amp; Échelle</h2>
+        <label class="file-label" for="inputPlanFile">Importer un plan (PDF, PNG, JPG)</label>
+        <input id="inputPlanFile" type="file" accept="image/*,application/pdf">
+        <button id="btnResetDemoPlan" class="btn full" type="button">Recharger plan démo (25m × 18m)</button>
+
+        <hr>
+
+        <button id="btnCalibrate" class="btn primary full" type="button">Calibrer l'échelle en 2 clics</button>
+        <div id="scaleBadge" class="badge">Échelle : 40.0 px / m</div>
+        <p id="calibHint" class="hint">Cliquez sur 2 extrémités d'une cote connue du bâtiment.</p>
+      </section>
+
+      <!-- Module 2 : Pose de mobilier unitaire -->
+      <section class="panel">
+        <h2>2. Mobilier unitaire</h2>
+        <label for="selectFurniture">Type de meuble</label>
+        <select id="selectFurniture"></select>
+        <div id="furniturePreviewInfo" class="hint"></div>
+
+        <button id="btnRotate" class="btn full" type="button">Orientation : 0° (Touche R)</button>
+        <p class="hint">
+          • <strong>Clic gauche</strong> : poser ou déplacer<br>
+          • <strong>Clic droit</strong> : supprimer un meuble
+        </p>
+      </section>
+
+      <!-- Module 3 : Calepinage automatique -->
+      <section class="panel">
+        <h2>3. Auto-Allées (Calepinage)</h2>
+        <label for="selectAisleGondola">Élément linéaire</label>
+        <select id="selectAisleGondola"></select>
+
+        <label for="selectAisleOrientation">Sens des allées</label>
+        <select id="selectAisleOrientation">
+          <option value="horizontal">Horizontal (Est — Ouest)</option>
+          <option value="vertical">Vertical (Nord — Sud)</option>
+        </select>
+
+        <label for="inputAisleWidth">Largeur d'allée libre (m)</label>
+        <input id="inputAisleWidth" type="number" min="0.90" max="4.00" step="0.10" value="1.80">
+
+        <label class="checkbox-row">
+          <input id="checkIncludeTG" type="checkbox" checked>
+          Ajouter les Têtes de Gondole (TG)
+        </label>
+
+        <p id="autoAisleHint" class="hint">
+          Activez <strong>Calepinage Auto</strong> puis tracez un rectangle à la souris sur la surface de vente.
+        </p>
+      </section>
+    </aside>
+
+    <main id="workspace" class="workspace">
+      <canvas id="planCanvas"></canvas>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <div>Modules posés : <strong id="statCount">0</strong></div>
+    <div>Linéaire au sol : <strong id="statLinearGround">0.00 m</strong></div>
+    <div>Linéaire développé : <strong id="statLinearDev">0.00 m</strong></div>
+    <div>Emprise mobilier : <strong id="statFootprint">0.00 m²</strong></div>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
