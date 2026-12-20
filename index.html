@@ -3,95 +3,234 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Implant'GMS Studio — Architecture Modulaire</title>
+  <title>Storemaker — Implant'GMS Studio V3</title>
   <link rel="stylesheet" href="./css/styles.css">
-  <!-- Librairie PDF.js pour la lecture directe des plans PDF -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Implant'GMS <span>Studio</span></div>
+    <div class="brand">Storemaker <span>GMS V3</span></div>
 
-    <div class="toolbar-group">
-      <button id="btnToolFurniture" class="btn tool-btn active" type="button">Pose unitaire</button>
-      <button id="btnToolAuto" class="btn tool-btn" type="button">Calepinage Auto</button>
+    <div class="toolbar-group" role="toolbar" aria-label="Outils d'implantation">
+      <button id="btnToolSelect" class="btn tool-btn" type="button" title="Sélectionner et éditer des rangées (V)">Sélection (V)</button>
+      <button id="btnToolFurniture" class="btn tool-btn" type="button" title="Poser un meuble unitaire (P)">Pose unitaire (P)</button>
+      <button id="btnToolWall" class="btn tool-btn" type="button" title="Dérouler un linéaire mural en 2 clics (M)">Linéaire Mural (M)</button>
+      <button id="btnToolAuto" class="btn tool-btn active" type="button" title="Tracer une zone d'allées automatiques (A)">Calepinage Auto (A)</button>
+    </div>
+
+    <div class="toolbar-group" aria-label="Historique et Vue">
+      <button id="btnUndo" class="btn" type="button" disabled title="Annuler (Ctrl+Z)">↶ Annuler</button>
+      <button id="btnRedo" class="btn" type="button" disabled title="Rétablir (Ctrl+Y)">↷ Rétablir</button>
+      <span class="divider"></span>
+      <button id="btnZoomOut" class="btn icon-btn" type="button" title="Dézoomer">−</button>
+      <button id="btnZoomFit" class="btn" type="button" title="Ajuster le plan à l'écran">100%</button>
+      <button id="btnZoomIn" class="btn icon-btn" type="button" title="Zoomer">+</button>
     </div>
 
     <div class="toolbar-group">
-      <button id="btnExportJson" class="btn" type="button">Sauvegarder JSON</button>
-      <button id="btnImportJson" class="btn" type="button">Charger JSON</button>
+      <button id="btnExportJson" class="btn" type="button">Sauvegarder</button>
+      <button id="btnImportJson" class="btn" type="button">Charger</button>
       <input id="inputImportJson" type="file" accept="application/json" hidden>
-      <button id="btnClearItems" class="btn danger-outline" type="button">Vider l'implantation</button>
+      <button id="btnClearItems" class="btn danger-outline" type="button">Vider</button>
     </div>
   </header>
 
   <div class="layout">
     <aside class="sidebar">
-      <!-- Module 1 : Importation & Échelle -->
+      <!-- 1. Plan, Nettoyage & Pré-calibrage -->
       <section class="panel">
-        <h2>1. Plan &amp; Échelle</h2>
+        <h2>1. Plan, Nettoyage &amp; Échelle</h2>
         <label class="file-label" for="inputPlanFile">Importer un plan (PDF, PNG, JPG)</label>
         <input id="inputPlanFile" type="file" accept="image/*,application/pdf">
-        <button id="btnResetDemoPlan" class="btn full" type="button">Recharger plan démo (25m × 18m)</button>
+
+        <div class="btn-row">
+          <button id="btnReopenCleaner" class="btn" type="button">Nettoyer le plan</button>
+          <button id="btnResetDemoPlan" class="btn" type="button">Plan démo</button>
+        </div>
 
         <hr>
 
-        <button id="btnCalibrate" class="btn primary full" type="button">Calibrer l'échelle en 2 clics</button>
-        <div id="scaleBadge" class="badge">Échelle : 40.0 px / m</div>
-        <p id="calibHint" class="hint">Cliquez sur 2 extrémités d'une cote connue du bâtiment.</p>
+        <button id="btnCalibrate" class="btn primary full" type="button">Calibrer en 2 clics (Loupe + Aimant)</button>
+        <div class="meta-badges">
+          <span id="scaleBadge" class="badge">Échelle : 40.0 px/m</span>
+          <span id="pillarBadge" class="badge subtle">4 poteaux actifs</span>
+        </div>
+        <p id="calibHint" class="hint">Astuce : molette pour zoomer, Espace + glisser (ou clic molette) pour déplacer la vue.</p>
       </section>
 
-      <!-- Module 2 : Pose de mobilier unitaire -->
+      <!-- 2. Sélection & Édition par Rangée -->
+      <section id="selectionPanel" class="panel highlight-panel" hidden>
+        <h2>Sélection active (<span id="selCountLabel">0</span>)</h2>
+        <div id="selGroupControls" class="btn-row">
+          <button id="btnRowShrink" class="btn" type="button" title="Retirer un module en bout de rangée">−1 module</button>
+          <button id="btnRowExtend" class="btn primary" type="button" title="Ajouter un module en bout de rangée">+1 module</button>
+        </div>
+        <div class="btn-row">
+          <button id="btnSelRotate" class="btn" type="button">Pivoter 90° (R)</button>
+          <button id="btnSelUngroup" class="btn" type="button">Dissocier</button>
+        </div>
+        <label for="selectSelUniverse">Réaffecter l'univers commercial</label>
+        <select id="selectSelUniverse"></select>
+        <button id="btnSelDelete" class="btn danger-outline full" type="button">Supprimer la sélection (Suppr)</button>
+      </section>
+
+      <!-- 3. Univers commercial & Mobilier -->
       <section class="panel">
-        <h2>2. Mobilier unitaire</h2>
-        <label for="selectFurniture">Type de meuble</label>
+        <h2>2. Univers &amp; Mobilier</h2>
+        <label for="selectUniverse">Univers commercial (Zonage)</label>
+        <select id="selectUniverse"></select>
+
+        <label for="selectFurniture">Meuble (Pose unitaire / Mural)</label>
         <select id="selectFurniture"></select>
         <div id="furniturePreviewInfo" class="hint"></div>
 
-        <button id="btnRotate" class="btn full" type="button">Orientation : 0° (Touche R)</button>
-        <p class="hint">
-          • <strong>Clic gauche</strong> : poser ou déplacer<br>
-          • <strong>Clic droit</strong> : supprimer un meuble
-        </p>
+        <div class="btn-row">
+          <button id="btnRotate" class="btn" type="button">Angle : 0° (R)</button>
+          <button id="btnFlipWallSide" class="btn" type="button" title="Inverser le côté d'implantation le long du mur (F)">Côté mur : A (F)</button>
+        </div>
       </section>
 
-      <!-- Module 3 : Calepinage automatique -->
+      <!-- 4. Calepinage Auto & Options CAO -->
       <section class="panel">
-        <h2>3. Auto-Allées (Calepinage)</h2>
-        <label for="selectAisleGondola">Élément linéaire</label>
+        <h2>3. Auto-Allées &amp; Règles CAO</h2>
+        <label for="selectAisleGondola">Élément linéaire d'allée</label>
         <select id="selectAisleGondola"></select>
 
-        <label for="selectAisleOrientation">Sens des allées</label>
-        <select id="selectAisleOrientation">
-          <option value="horizontal">Horizontal (Est — Ouest)</option>
-          <option value="vertical">Vertical (Nord — Sud)</option>
-        </select>
-
-        <label for="inputAisleWidth">Largeur d'allée libre (m)</label>
-        <input id="inputAisleWidth" type="number" min="0.90" max="4.00" step="0.10" value="1.80">
+        <div class="grid-2">
+          <div>
+            <label for="selectAisleOrientation">Sens allées</label>
+            <select id="selectAisleOrientation">
+              <option value="horizontal">Horizontal</option>
+              <option value="vertical">Vertical</option>
+            </select>
+          </div>
+          <div>
+            <label for="inputAisleWidth">Allée libre (m)</label>
+            <input id="inputAisleWidth" type="number" min="0.80" max="4.50" step="0.10" value="1.80">
+          </div>
+        </div>
 
         <label class="checkbox-row">
           <input id="checkIncludeTG" type="checkbox" checked>
           Ajouter les Têtes de Gondole (TG)
         </label>
+        <label class="checkbox-row">
+          <input id="checkAvoidPillars" type="checkbox" checked>
+          Évitement automatique des poteaux
+        </label>
+        <label class="checkbox-row">
+          <input id="checkGroupSelect" type="checkbox" checked>
+          Manipuler par rangée entière (Alt = unité)
+        </label>
+        <label class="checkbox-row">
+          <input id="checkSnap" type="checkbox" checked>
+          Aimantation magnétique entre meubles
+        </label>
+        <label class="checkbox-row">
+          <input id="checkPmrAlerts" type="checkbox" checked>
+          Alertes passages PMR (&lt; <span id="pmrThresholdLabel">1.40</span> m)
+        </label>
+      </section>
 
-        <p id="autoAisleHint" class="hint">
-          Activez <strong>Calepinage Auto</strong> puis tracez un rectangle à la souris sur la surface de vente.
-        </p>
+      <!-- 5. Répartition par Univers -->
+      <section class="panel">
+        <h2>4. Répartition Linéaire Développé</h2>
+        <div id="universeBreakdown" class="breakdown-list">
+          <p class="hint">Aucun linéaire implanté pour le moment.</p>
+        </div>
       </section>
     </aside>
 
     <main id="workspace" class="workspace">
+      <!-- Bandeau flottant de pré-calibrage assisté par détection de cotes -->
+      <div id="precalibBanner" class="precalib-banner" hidden>
+        <div class="precalib-text">
+          <strong>Pré-calibrage détecté :</strong>
+          <select id="selectPrecalibSuggestion"></select>
+        </div>
+        <div class="toolbar-group">
+          <button id="btnApplyPrecalib" class="btn primary" type="button">Valider cette échelle</button>
+          <button id="btnManualFromBanner" class="btn" type="button">2 clics manuels</button>
+          <button id="btnDismissPrecalib" class="btn icon-btn" type="button" title="Masquer">✕</button>
+        </div>
+      </div>
+
       <canvas id="planCanvas"></canvas>
     </main>
   </div>
 
   <footer class="statusbar">
-    <div>Modules posés : <strong id="statCount">0</strong></div>
-    <div>Linéaire au sol : <strong id="statLinearGround">0.00 m</strong></div>
-    <div>Linéaire développé : <strong id="statLinearDev">0.00 m</strong></div>
-    <div>Emprise mobilier : <strong id="statFootprint">0.00 m²</strong></div>
+    <div>Modules : <strong id="statCount">0</strong> (<span id="statGroups">0</span> rangées)</div>
+    <div>Linéaire sol : <strong id="statLinearGround">0.00 m</strong></div>
+    <div>Linéaire dév. : <strong id="statLinearDev">0.00 m</strong></div>
+    <div>Emprise : <strong id="statFootprint">0.00 m²</strong></div>
+    <div id="statAvoidedWrap">Poteaux évités : <strong id="statAvoided">0</strong></div>
+    <div id="pmrStatusBadge" class="pmr-ok">✓ PMR conforme (≥ 1.40 m)</div>
   </footer>
+
+  <!-- Modale de nettoyage interactif du plan -->
+  <div id="cleanerModal" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>Nettoyage intelligent du plan &amp; Détection des poteaux</h2>
+          <p id="cleanerSummary" class="hint">Analyse des éléments en cours...</p>
+        </div>
+        <div class="toolbar-group">
+          <button id="btnCleanerPreview" class="btn" type="button">Aperçu nettoyé</button>
+          <button id="btnCleanerSkip" class="btn" type="button">Garder l'original</button>
+          <button id="btnCleanerConfirm" class="btn primary" type="button">Confirmer ce fond de plan</button>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <div class="cleaner-controls">
+          <h3>Catégories à supprimer</h3>
+          <label class="checkbox-row">
+            <input type="checkbox" data-clean-cat="furniture" checked>
+            Gondoles &amp; mobilier existant (Rouge)
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" data-clean-cat="text" checked>
+            Textes &amp; symboles internes (Rouge)
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" data-clean-cat="dimension">
+            Cotes périphériques (utile au pré-calibrage)
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" data-clean-cat="pillar">
+            Poteaux porteurs (décoché = gardé &amp; évité)
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" data-clean-cat="wall">
+            Murs &amp; côtés du bâtiment (décoché = gardé)
+          </label>
+
+          <hr>
+
+          <h3>Retouche manuelle</h3>
+          <button class="btn tool-btn full active" data-clean-tool="toggle" type="button">
+            Clic : Garder (Vert) / Supprimer (Rouge)
+          </button>
+          <button class="btn tool-btn full" data-clean-tool="erase_rect" type="button">
+            Rectangle Gomme (forcer suppression)
+          </button>
+          <button class="btn tool-btn full" data-clean-tool="keep_rect" type="button">
+            Rectangle Protéger (forcer conservation)
+          </button>
+          <button class="btn tool-btn full" data-clean-tool="pillar_rect" type="button">
+            Marquer un Poteau / Obstacle (Bleu)
+          </button>
+          <button id="btnCleanerUndoZone" class="btn full" type="button">Annuler dernier rectangle</button>
+        </div>
+
+        <div class="cleaner-stage">
+          <canvas id="cleanerCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="./js/app.js"></script>
 </body>

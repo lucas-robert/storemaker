@@ -1,56 +1,106 @@
-[
-  {
-    "id": "gondole_double",
-    "label": "Gondole double centrale (133×100)",
-    "category": "sec",
-    "width": 1.33,
-    "depth": 1.0,
-    "linearFaces": 2,
-    "color": "#2563eb"
-  },
-  {
-    "id": "gondole_simple",
-    "label": "Gondole murale simple (133×50)",
-    "category": "sec",
-    "width": 1.33,
-    "depth": 0.5,
-    "linearFaces": 1,
-    "color": "#3b82f6"
-  },
-  {
-    "id": "tete_gondole",
-    "label": "Tête de gondole TG (100×50)",
-    "category": "promo",
-    "width": 1.0,
-    "depth": 0.5,
-    "linearFaces": 1,
-    "color": "#f59e0b"
-  },
-  {
-    "id": "vitrine_froid",
-    "label": "Vitrine froid positif (250×95)",
-    "category": "froid",
-    "width": 2.5,
-    "depth": 0.95,
-    "linearFaces": 1,
-    "color": "#06b6d4"
-  },
-  {
-    "id": "bac_promo",
-    "label": "Îlot / Bac promo (120×120)",
-    "category": "promo",
-    "width": 1.2,
-    "depth": 1.2,
-    "linearFaces": 4,
-    "color": "#ec4899"
-  },
-  {
-    "id": "meuble_caisse",
-    "label": "Meuble caisse sortie (260×120)",
-    "category": "encaissement",
-    "width": 2.6,
-    "depth": 1.2,
-    "linearFaces": 0,
-    "color": "#10b981"
-  }
-]
+{
+  "universes": [
+    {
+      "id": "epicerie",
+      "label": "Épicerie / Sec",
+      "color": "#2563eb"
+    },
+    {
+      "id": "frais",
+      "label": "Frais & Libre-Service",
+      "color": "#0891b2"
+    },
+    {
+      "id": "liquides",
+      "label": "Liquides & Cave",
+      "color": "#7c3aed"
+    },
+    {
+      "id": "non_alim",
+      "label": "Non-Alimentaire / Bazar",
+      "color": "#475569"
+    },
+    {
+      "id": "promo",
+      "label": "Zone Promo & TG",
+      "color": "#d97706"
+    },
+    {
+      "id": "encaissement",
+      "label": "Accueil & Caisses",
+      "color": "#059669"
+    }
+  ],
+  "furniture": [
+    {
+      "id": "gondole_double",
+      "label": "Gondole double centrale (133×100)",
+      "category": "aisle",
+      "defaultUniverse": "epicerie",
+      "width": 1.33,
+      "depth": 1.0,
+      "linearFaces": 2,
+      "color": "#2563eb"
+    },
+    {
+      "id": "gondole_simple",
+      "label": "Gondole murale simple (133×50)",
+      "category": "wall",
+      "defaultUniverse": "epicerie",
+      "width": 1.33,
+      "depth": 0.5,
+      "linearFaces": 1,
+      "color": "#3b82f6"
+    },
+    {
+      "id": "tete_gondole",
+      "label": "Tête de gondole TG (100×50)",
+      "category": "promo",
+      "defaultUniverse": "promo",
+      "width": 1.0,
+      "depth": 0.5,
+      "linearFaces": 1,
+      "color": "#d97706"
+    },
+    {
+      "id": "vitrine_froid",
+      "label": "Vitrine froid positif murale (250×95)",
+      "category": "wall",
+      "defaultUniverse": "frais",
+      "width": 2.5,
+      "depth": 0.95,
+      "linearFaces": 1,
+      "color": "#0891b2"
+    },
+    {
+      "id": "bac_surgele",
+      "label": "Bac surgelé double îlot (250×185)",
+      "category": "aisle",
+      "defaultUniverse": "frais",
+      "width": 2.5,
+      "depth": 1.85,
+      "linearFaces": 2,
+      "color": "#0284c7"
+    },
+    {
+      "id": "bac_promo",
+      "label": "Îlot / Bac promo carré (120×120)",
+      "category": "promo",
+      "defaultUniverse": "promo",
+      "width": 1.2,
+      "depth": 1.2,
+      "linearFaces": 4,
+      "color": "#ea580c"
+    },
+    {
+      "id": "meuble_caisse",
+      "label": "Meuble caisse sortie (260×120)",
+      "category": "checkout",
+      "defaultUniverse": "encaissement",
+      "width": 2.6,
+      "depth": 1.2,
+      "linearFaces": 0,
+      "color": "#059669"
+    }
+  ]
+}

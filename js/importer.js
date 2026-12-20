@@ -4,10 +4,7 @@ if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
 }
 
-/**
- * Charge un fichier plan (PDF ou Image) et retourne un élément dessinable sur Canvas.
- */
-export async function loadPlanFile(file, maxWidth = 1500) {
+export async function loadPlanFile(file, maxWidth = 1600) {
   if (!file) throw new Error('Aucun fichier sélectionné.');
 
   if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
@@ -25,7 +22,7 @@ async function renderPdfFirstPage(file, maxWidth) {
   const page = await pdf.getPage(1);
 
   const baseViewport = page.getViewport({ scale: 1 });
-  const scale = Math.min(2.2, maxWidth / baseViewport.width);
+  const scale = Math.min(2.4, maxWidth / baseViewport.width);
   const viewport = page.getViewport({ scale });
 
   const offscreen = document.createElement('canvas');
@@ -37,8 +34,36 @@ async function renderPdfFirstPage(file, maxWidth) {
     viewport
   }).promise;
 
+  const textContent = await page.getTextContent();
+  const textBoxes = textContent.items
+    .filter((item) => item.str && item.str.trim().length > 0)
+    .map((item) => {
+      const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const fontHeight = Math.hypot(tx[2], tx[3]) || 10;
+      const angle = Math.atan2(tx[1], tx[0]);
+      const spanPx = Math.max(8, Math.round((item.width || 0) * viewport.scale));
+      const isVertical = Math.abs(Math.sin(angle)) > 0.7;
+
+      const x = isVertical ? Math.round(tx[4] - fontHeight) : Math.round(tx[4]);
+      const y = isVertical ? Math.round(tx[5] - spanPx) : Math.round(tx[5] - fontHeight);
+      const w = isVertical ? Math.round(fontHeight * 1.3) : spanPx;
+      const h = isVertical ? spanPx : Math.round(fontHeight * 1.3);
+
+      return {
+        text: item.str.trim(),
+        x: x - 2,
+        y: y - 2,
+        w: w + 4,
+        h: h + 4
+      };
+    });
+
   return {
     surface: offscreen,
+    rawSurface: offscreen,
+    textBoxes,
+    pillarsPx: [],
+    pdfRenderScale: viewport.scale,
     width: offscreen.width,
     height: offscreen.height,
     name: file.name
@@ -62,7 +87,16 @@ function loadRasterImage(file, maxWidth) {
         offscreen.height = height;
         offscreen.getContext('2d').drawImage(img, 0, 0, width, height);
 
-        resolve({ surface: offscreen, width, height, name: file.name });
+        resolve({
+          surface: offscreen,
+          rawSurface: offscreen,
+          textBoxes: [],
+          pillarsPx: [],
+          pdfRenderScale: null,
+          width,
+          height,
+          name: file.name
+        });
       };
       img.src = e.target.result;
     };
@@ -70,11 +104,8 @@ function loadRasterImage(file, maxWidth) {
   });
 }
 
-/**
- * Génère un fond de plan architectural témoin (coque vide 25m x 18m avec réserve et entrée).
- */
 export function createDemoPlanCanvas(ppm = 40) {
-  const margin = 60;
+  const margin = 72;
   const buildingW = 25 * ppm;
   const buildingH = 18 * ppm;
 
@@ -86,7 +117,6 @@ export function createDemoPlanCanvas(ppm = 40) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, offscreen.width, offscreen.height);
 
-  // Grille métrique légère
   ctx.strokeStyle = '#f1f5f9';
   ctx.lineWidth = 1;
   for (let x = margin; x <= margin + buildingW; x += ppm) {
@@ -96,7 +126,6 @@ export function createDemoPlanCanvas(ppm = 40) {
     ctx.beginPath(); ctx.moveTo(margin, y); ctx.lineTo(margin + buildingW, y); ctx.stroke();
   }
 
-  // Zone Réserve (4m à l'arrière Est)
   const reserveW = 4 * ppm;
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(margin + buildingW - reserveW, margin, reserveW, buildingH);
@@ -110,14 +139,12 @@ export function createDemoPlanCanvas(ppm = 40) {
   ctx.fillStyle = '#64748b';
   ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('RÉSERVE (4m × 18m)', margin + buildingW - reserveW / 2, margin + buildingH / 2);
+  ctx.fillText('RÉSERVE (4,00 m × 18,00 m)', margin + buildingW - reserveW / 2, margin + buildingH / 2);
 
-  // Murs périphériques du bâtiment
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 5;
   ctx.strokeRect(margin, margin, buildingW, buildingH);
 
-  // Ouverture Entrée Clients (en bas à gauche)
   const doorW = 3 * ppm;
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 7;
@@ -130,42 +157,78 @@ export function createDemoPlanCanvas(ppm = 40) {
   ctx.font = 'bold 12px sans-serif';
   ctx.fillText('ENTRÉE / SORTIE CLIENTS (3,00 m)', margin + 1.5 * ppm + doorW / 2, margin + buildingH + 22);
 
-  // Poteaux porteurs
-  ctx.fillStyle = '#334155';
+  const pillarsPx = [];
+  ctx.fillStyle = '#1e293b';
   [7, 14].forEach((xm) => {
     [6, 12].forEach((ym) => {
-      const s = 0.4 * ppm;
-      ctx.fillRect(margin + xm * ppm - s / 2, margin + ym * ppm - s / 2, s, s);
+      const s = Math.round(0.45 * ppm);
+      const px = Math.round(margin + xm * ppm - s / 2);
+      const py = Math.round(margin + ym * ppm - s / 2);
+      ctx.fillRect(px, py, s, s);
+      pillarsPx.push({ x: px, y: py, w: s, h: s });
     });
   });
 
-  // Lignes de cotes extérieures (pour tester le calibrage)
+  const topDimY = margin - 24;
   ctx.strokeStyle = '#dc2626';
   ctx.fillStyle = '#dc2626';
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(margin, margin - 22);
-  ctx.lineTo(margin + buildingW, margin - 22);
+  ctx.moveTo(margin, topDimY);
+  ctx.lineTo(margin + buildingW, topDimY);
+  ctx.moveTo(margin, topDimY - 6);
+  ctx.lineTo(margin, topDimY + 6);
+  ctx.moveTo(margin + buildingW, topDimY - 6);
+  ctx.lineTo(margin + buildingW, topDimY + 6);
   ctx.stroke();
-  ctx.fillText('Cote totale : 25,00 m (Surface de vente : 21,00 m)', margin + buildingW / 2, margin - 30);
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('25,00 m', margin + buildingW / 2, topDimY - 8);
+
+  const leftDimX = margin - 24;
+  ctx.beginPath();
+  ctx.moveTo(leftDimX, margin);
+  ctx.lineTo(leftDimX, margin + buildingH);
+  ctx.moveTo(leftDimX - 6, margin);
+  ctx.lineTo(leftDimX + 6, margin);
+  ctx.moveTo(leftDimX - 6, margin + buildingH);
+  ctx.lineTo(leftDimX + 6, margin + buildingH);
+  ctx.stroke();
 
   ctx.save();
-  ctx.translate(margin - 26, margin + buildingH / 2);
+  ctx.translate(leftDimX - 10, margin + buildingH / 2);
   ctx.rotate(-Math.PI / 2);
   ctx.fillText('18,00 m', 0, 0);
   ctx.restore();
 
+  const textBoxes = [
+    {
+      text: '25,00 m',
+      x: margin + buildingW / 2 - 30,
+      y: topDimY - 20,
+      w: 60,
+      h: 16
+    },
+    {
+      text: '18,00 m',
+      x: leftDimX - 24,
+      y: margin + buildingH / 2 - 30,
+      w: 16,
+      h: 60
+    }
+  ];
+
   return {
     surface: offscreen,
+    rawSurface: offscreen,
+    textBoxes,
+    pillarsPx,
+    pdfRenderScale: null,
     width: offscreen.width,
     height: offscreen.height,
-    name: 'Plan démo 25x18m'
+    name: 'Plan témoin 25m × 18m'
   };
 }
 
-/**
- * Gestionnaire de calibrage d'échelle en 2 clics.
- */
 export class ScaleCalibrator {
   constructor() {
     this.active = false;
@@ -200,5 +263,60 @@ export class ScaleCalibrator {
       throw new Error('Distance invalide pour le calibrage.');
     }
     return distancePx / realMeters;
+  }
+
+  static snapToPlanCorner(surfaceCanvas, ptPx, radius = 13) {
+    if (!surfaceCanvas) return { x: ptPx.x, y: ptPx.y, snapped: false };
+    const cx = Math.round(ptPx.x);
+    const cy = Math.round(ptPx.y);
+    const w = surfaceCanvas.width;
+    const h = surfaceCanvas.height;
+
+    const x0 = Math.max(1, cx - radius);
+    const y0 = Math.max(1, cy - radius);
+    const x1 = Math.min(w - 2, cx + radius);
+    const y1 = Math.min(h - 2, cy + radius);
+    const rw = x1 - x0 + 3;
+    const rh = y1 - y0 + 3;
+    if (rw <= 3 || rh <= 3) return { x: ptPx.x, y: ptPx.y, snapped: false };
+
+    const ctx = surfaceCanvas.getContext('2d');
+    const img = ctx.getImageData(x0 - 1, y0 - 1, rw, rh).data;
+
+    const darkness = (lx, ly) => {
+      const idx = (ly * rw + lx) * 4;
+      const alpha = img[idx + 3] / 255;
+      const lum = 0.299 * img[idx] + 0.587 * img[idx + 1] + 0.114 * img[idx + 2];
+      return (255 - lum) * alpha;
+    };
+
+    let bestScore = 38;
+    let bestX = ptPx.x;
+    let bestY = ptPx.y;
+    let snapped = false;
+
+    for (let py = y0; py <= y1; py++) {
+      const ly = py - (y0 - 1);
+      for (let px = x0; px <= x1; px++) {
+        const lx = px - (x0 - 1);
+        const dCenter = darkness(lx, ly);
+        if (dCenter < 45) continue;
+
+        const gx = Math.abs(darkness(lx + 1, ly) - darkness(lx - 1, ly));
+        const gy = Math.abs(darkness(lx, ly + 1) - darkness(lx, ly - 1));
+        const distPenalty = Math.hypot(px - ptPx.x, py - ptPx.y) * 1.6;
+        const cornerBonus = Math.min(gx, gy) * 0.45;
+        const score = dCenter * 0.4 + (gx + gy) * 0.25 + cornerBonus - distPenalty;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestX = px;
+          bestY = py;
+          snapped = true;
+        }
+      }
+    }
+
+    return { x: bestX, y: bestY, snapped };
   }
 }
