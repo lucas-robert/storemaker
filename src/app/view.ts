@@ -1,0 +1,468 @@
+import { centre, dist, nearestOnSegment, type Pt, type Rect } from '../core/geometry.ts';
+import type { Item, Project } from '../core/project.ts';
+import type { View } from './messages.ts';
+
+export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'fixe' | 'mur' | 'contour';
+
+export interface ViewEvents {
+  draw(view: View, width: number, height: number): Promise<ImageBitmap | null>;
+  snap(at: Pt, reach: number): Promise<Pt | null>;
+  select(id: string | null): void;
+  place(id: string, r: Rect): void;
+  create(kind: 'poteau' | 'issue' | 'fixe' | 'mur', r: Rect): void;
+  outline(p: Pt[]): void;
+  measured(a: Pt, b: Pt): void;
+}
+
+const COLORS = { poteau: '#1d47c4', issue: '#14683f', fixe: '#7a4b00', mur: '#16202c' } as const;
+const RED = '#c8141b';
+const GRIP = 7;
+
+type Drag =
+  | { kind: 'pan'; x: number; y: number; view: View; moved: boolean }
+  | { kind: 'move'; id: string; from: Pt; start: Rect; now: Rect }
+  | { kind: 'grip'; id: string; fixed: Pt; now: Rect }
+  | { kind: 'new'; from: Pt; now: Rect }
+  | { kind: 'vertex'; index: number; points: Pt[] };
+
+/** Le plan à l'écran : le fond vient du moteur, les éléments reconnus sont posés dessus. */
+export class PlanView {
+  readonly root = document.createElement('section');
+  private base = document.createElement('canvas');
+  private over = document.createElement('canvas');
+  private view: View = { x: 0, y: 0, k: 1 };
+  private image: { bitmap: ImageBitmap; view: View; ratio: number } | null = null;
+  private whole: { bitmap: ImageBitmap; view: View; ratio: number } | null = null;
+  private project: Project | null = null;
+  private page = { width: 1, height: 1 };
+  private selected: string | null = null;
+  private tool: Tool = 'choisir';
+  private drag: Drag | null = null;
+  private points: Pt[] = [];
+  private cursor: Pt | null = null;
+  private timer = 0;
+  private drawing = 0;
+
+  constructor(private on: ViewEvents) {
+    this.root.className = 'plan';
+    this.root.setAttribute('aria-label', 'Plan du magasin');
+    this.over.className = 'over';
+    this.over.tabIndex = 0;
+    this.root.append(this.base, this.over);
+    new ResizeObserver(() => this.resize()).observe(this.root);
+    this.over.addEventListener('pointerdown', (e) => this.down(e));
+    this.over.addEventListener('pointermove', (e) => this.move(e));
+    this.over.addEventListener('pointerup', () => this.up());
+    this.over.addEventListener('pointercancel', () => ((this.drag = null), this.paint()));
+    this.over.addEventListener('dblclick', (e) => this.double(e));
+    this.over.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
+  }
+
+  open(width: number, height: number) {
+    this.page = { width, height };
+    this.image = this.whole = null;
+  }
+
+  show(project: Project, selected: string | null, tool: Tool) {
+    if (tool !== this.tool) this.points = [];
+    this.project = project;
+    this.selected = selected;
+    this.tool = tool;
+    this.over.style.cursor = tool === 'choisir' ? 'grab' : 'crosshair';
+    this.paint();
+  }
+
+  /** Redessine le fond, par exemple quand un calque change. */
+  async refresh() {
+    const w = this.base.clientWidth, h = this.base.clientHeight;
+    if (!w || !h) return;
+    await this.detail();
+    // Une vue d'ensemble reste en réserve, pour ne jamais montrer de blanc en se déplaçant.
+    const ratio = 1.5;
+    const k = Math.min(w / this.page.width, h / this.page.height) * ratio;
+    const view = { x: 0, y: 0, k };
+    const bitmap = await this.on.draw(view, Math.ceil(this.page.width * k), Math.ceil(this.page.height * k));
+    if (bitmap) this.whole = { bitmap, view, ratio: 1 };
+    this.paint();
+  }
+
+  fit(r?: Rect) {
+    const box = r ?? { x0: 0, y0: 0, x1: this.page.width, y1: this.page.height };
+    const w = this.base.clientWidth, h = this.base.clientHeight;
+    const k = Math.min(w / (box.x1 - box.x0), h / (box.y1 - box.y0)) * 0.94;
+    const c = centre(box);
+    this.view = { k, x: c.x - w / 2 / k, y: c.y - h / 2 / k };
+    this.later(0);
+    this.paint();
+  }
+
+  /** Amène un élément au centre, avec de quoi le situer autour. */
+  focus(r: Rect, around: number) {
+    const c = centre(r);
+    const half = Math.max(around, r.x1 - r.x0, r.y1 - r.y0);
+    this.fit({ x0: c.x - half, y0: c.y - half, x1: c.x + half, y1: c.y + half });
+  }
+
+  zoom(factor: number, at = { x: this.base.clientWidth / 2, y: this.base.clientHeight / 2 }) {
+    const p = this.toPage(at);
+    const k = Math.min(400, Math.max(0.3, this.view.k * factor));
+    this.view = { k, x: p.x - at.x / k, y: p.y - at.y / k };
+    this.later();
+    this.paint();
+  }
+
+  cancel() {
+    this.points = [];
+    this.drag = null;
+    this.paint();
+  }
+
+  private resize() {
+    const r = devicePixelRatio || 1;
+    for (const c of [this.base, this.over]) {
+      c.width = Math.max(1, Math.round(c.clientWidth * r));
+      c.height = Math.max(1, Math.round(c.clientHeight * r));
+    }
+    this.later(0);
+    this.paint();
+  }
+
+  private later(ms = 140) {
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.detail(), ms);
+  }
+
+  private async detail() {
+    if (!this.project || !this.base.clientWidth) return;
+    const mine = ++this.drawing;
+    const ratio = devicePixelRatio || 1;
+    const view = { ...this.view };
+    const bitmap = await this.on.draw({ ...view, k: view.k * ratio }, this.base.width, this.base.height);
+    if (!bitmap || mine !== this.drawing) return;
+    this.image = { bitmap, view, ratio };
+    this.paint();
+  }
+
+  private toPage = (p: Pt): Pt => ({ x: this.view.x + p.x / this.view.k, y: this.view.y + p.y / this.view.k });
+  private toScreen = (p: Pt): Pt => ({ x: (p.x - this.view.x) * this.view.k, y: (p.y - this.view.y) * this.view.k });
+  private at = (e: MouseEvent): Pt => {
+    const r = this.over.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  private wheel(e: WheelEvent) {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 30 : 1;
+    this.zoom(Math.exp(-Math.max(-300, Math.min(300, e.deltaY * unit)) * 0.0018), this.at(e));
+  }
+
+  private screenRect(r: Rect) {
+    const a = this.toScreen({ x: r.x0, y: r.y0 }), b = this.toScreen({ x: r.x1, y: r.y1 });
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  }
+
+  private hit(s: Pt): Item | null {
+    let best: Item | null = null, size = Infinity;
+    for (const i of this.project?.items ?? []) {
+      const r = this.screenRect(i);
+      const pad = Math.max(3, 9 - Math.min(r.w, r.h) / 2);
+      if (s.x < r.x - pad || s.y < r.y - pad || s.x > r.x + r.w + pad || s.y > r.y + r.h + pad) continue;
+      if (r.w * r.h < size) {
+        size = r.w * r.h;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  private corners = (r: Rect): Pt[] => [
+    { x: r.x0, y: r.y0 },
+    { x: r.x1, y: r.y0 },
+    { x: r.x1, y: r.y1 },
+    { x: r.x0, y: r.y1 },
+  ];
+
+  private editsOutline = () => this.tool === 'choisir' && this.selected === 'contour';
+
+  private down(e: PointerEvent) {
+    if (e.button !== 0 && e.button !== 1) return;
+    this.over.setPointerCapture(e.pointerId);
+    this.over.focus({ preventScroll: true });
+    const s = this.at(e), p = this.toPage(s);
+    const pan: Drag = { kind: 'pan', x: s.x, y: s.y, view: { ...this.view }, moved: false };
+    if (e.button === 1 || !this.project) {
+      this.drag = pan;
+      return;
+    }
+    if (this.tool === 'mesurer' || this.tool === 'contour') {
+      // Un clic pose un point, un glissement déplace le plan : on le saura au relâchement.
+      this.drag = pan;
+      return;
+    }
+    if (this.tool !== 'choisir') {
+      this.drag = { kind: 'new', from: p, now: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } };
+      return;
+    }
+    if (this.editsOutline()) {
+      const index = this.project.outline.findIndex((q) => dist(this.toScreen(q), s) < GRIP + 4);
+      if (index >= 0) {
+        this.drag = { kind: 'vertex', index, points: this.project.outline.map((q) => ({ ...q })) };
+        return;
+      }
+    }
+    const current = this.project.items.find((i) => i.id === this.selected);
+    if (current) {
+      const c = this.corners(current);
+      const k = c.findIndex((q) => dist(this.toScreen(q), s) < GRIP + 3);
+      const r = this.screenRect(current);
+      if (k >= 0 && Math.max(r.w, r.h) > 3 * GRIP) {
+        this.drag = { kind: 'grip', id: current.id, fixed: c[(k + 2) % 4], now: current };
+        return;
+      }
+    }
+    const item = this.hit(s);
+    if (item && item.id === this.selected) this.drag = { kind: 'move', id: item.id, from: p, start: item, now: item };
+    else this.drag = pan;
+  }
+
+  private move(e: PointerEvent) {
+    const s = this.at(e), p = this.toPage(s);
+    this.cursor = p;
+    const d = this.drag;
+    if (!d) {
+      if (this.tool === 'choisir') this.over.style.cursor = this.hit(s) ? 'pointer' : 'grab';
+      if (this.points.length) this.paint();
+      return;
+    }
+    if (d.kind === 'pan') {
+      if (!d.moved && Math.hypot(s.x - d.x, s.y - d.y) < 4) return;
+      d.moved = true;
+      this.view = { ...this.view, x: d.view.x - (s.x - d.x) / d.view.k, y: d.view.y - (s.y - d.y) / d.view.k };
+      this.later();
+    } else if (d.kind === 'move') {
+      const dx = p.x - d.from.x, dy = p.y - d.from.y;
+      d.now = { x0: d.start.x0 + dx, y0: d.start.y0 + dy, x1: d.start.x1 + dx, y1: d.start.y1 + dy };
+    } else if (d.kind === 'grip') d.now = { x0: d.fixed.x, y0: d.fixed.y, x1: p.x, y1: p.y };
+    else if (d.kind === 'new') d.now = { x0: d.from.x, y0: d.from.y, x1: p.x, y1: p.y };
+    else d.points[d.index] = this.square(d.points, d.index, p);
+    this.paint();
+  }
+
+  /** Aligne un sommet sur ses voisins quand il en est tout près : les murs sont presque toujours droits. */
+  private square(points: Pt[], index: number, p: Pt): Pt {
+    const near = 8 / this.view.k;
+    const a = points[(index + points.length - 1) % points.length], b = points[(index + 1) % points.length];
+    const pick = (v: number, c: number[]) => c.find((w) => Math.abs(w - v) < near) ?? v;
+    return { x: pick(p.x, [a.x, b.x]), y: pick(p.y, [a.y, b.y]) };
+  }
+
+  private up() {
+    const d = this.drag;
+    this.drag = null;
+    if (!d || !this.project) return;
+    if (d.kind === 'pan') {
+      if (d.moved) return;
+      const s = { x: d.x, y: d.y };
+      if (this.tool === 'mesurer') void this.measure(this.toPage(s));
+      else if (this.tool === 'contour') this.corner(s);
+      else {
+        const item = this.hit(s);
+        const edge = !item && this.nearOutline(s) !== null;
+        this.on.select(item?.id ?? (edge ? 'contour' : null));
+      }
+    } else if (d.kind === 'move') {
+      if (d.now !== d.start) this.on.place(d.id, d.now);
+    } else if (d.kind === 'grip') this.on.place(d.id, d.now);
+    else if (d.kind === 'vertex') this.on.outline(d.points);
+    else this.create(d.now);
+    this.paint();
+  }
+
+  private create(r: Rect) {
+    const kind = this.tool;
+    if (kind !== 'poteau' && kind !== 'issue' && kind !== 'fixe' && kind !== 'mur') return;
+    const u = 1 / this.project!.scale;
+    const small = Math.hypot(r.x1 - r.x0, r.y1 - r.y0) * this.view.k < 6;
+    if (small && (kind === 'fixe' || kind === 'mur')) return;
+    if (small || kind === 'issue') {
+      // Un simple clic suffit : le poteau prend la taille des autres, l'issue une taille de repère.
+      const model = this.project!.items.filter((i) => i.kind === 'poteau').sort((a, b) => dist(centre(a), { x: r.x0, y: r.y0 }) - dist(centre(b), { x: r.x0, y: r.y0 }))[0];
+      const w = kind === 'issue' ? 0.9 * u : model ? model.x1 - model.x0 : 0.3 * u;
+      const h = kind === 'issue' ? 0.9 * u : model ? model.y1 - model.y0 : 0.3 * u;
+      r = { x0: r.x0 - w / 2, y0: r.y0 - h / 2, x1: r.x0 + w / 2, y1: r.y0 + h / 2 };
+    }
+    this.on.create(kind, r);
+  }
+
+  private async measure(p: Pt) {
+    const q = (await this.on.snap(p, 12 / this.view.k)) ?? p;
+    this.points = this.points.length >= 2 ? [q] : [...this.points, q];
+    if (this.points.length === 2) this.on.measured(this.points[0], this.points[1]);
+    this.paint();
+  }
+
+  private corner(s: Pt) {
+    const p = this.toPage(s);
+    if (this.points.length >= 3 && dist(this.toScreen(this.points[0]), s) < 12) return this.closeOutline();
+    this.points = [...this.points, this.points.length ? this.square([...this.points.slice(-1), p, this.points[0]], 1, p) : p];
+    this.paint();
+  }
+
+  private closeOutline() {
+    const p = this.points.filter((q, i, l) => !i || dist(q, l[i - 1]) * this.view.k > 3);
+    this.points = [];
+    if (p.length >= 3) this.on.outline(p);
+  }
+
+  private nearOutline(s: Pt): number | null {
+    const o = this.project?.outline ?? [];
+    for (let i = 0; i < o.length; i++) {
+      const a = this.toScreen(o[i]), b = this.toScreen(o[(i + 1) % o.length]);
+      if (dist(nearestOnSegment(a, b, s), s) < 7) return i;
+    }
+    return null;
+  }
+
+  /** Double-clic : ferme le contour en cours, ou ajoute et retire un sommet. */
+  private double(e: MouseEvent) {
+    const s = this.at(e);
+    if (this.tool === 'contour') return this.closeOutline();
+    if (!this.editsOutline()) return;
+    const o = this.project!.outline;
+    const index = o.findIndex((q) => dist(this.toScreen(q), s) < GRIP + 4);
+    if (index >= 0) {
+      if (o.length > 3) this.on.outline(o.filter((_, i) => i !== index));
+      return;
+    }
+    const edge = this.nearOutline(s);
+    if (edge !== null) this.on.outline([...o.slice(0, edge + 1), this.toPage(s), ...o.slice(edge + 1)]);
+  }
+
+  private paint() {
+    requestAnimationFrame(() => this.paintNow());
+  }
+
+  private paintNow() {
+    const ratio = devicePixelRatio || 1;
+    const b = this.base.getContext('2d')!;
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.fillStyle = '#ffffff';
+    b.fillRect(0, 0, this.base.width, this.base.height);
+    for (const im of [this.whole, this.image]) {
+      if (!im) continue;
+      const z = (this.view.k * ratio) / (im.view.k * im.ratio);
+      const x = (im.view.x - this.view.x) * this.view.k * ratio, y = (im.view.y - this.view.y) * this.view.k * ratio;
+      b.fillRect(x, y, im.bitmap.width * z, im.bitmap.height * z);
+      b.drawImage(im.bitmap, x, y, im.bitmap.width * z, im.bitmap.height * z);
+    }
+    const c = this.over.getContext('2d')!;
+    c.setTransform(ratio, 0, 0, ratio, 0, 0);
+    c.clearRect(0, 0, this.over.width, this.over.height);
+    const p = this.project;
+    if (!p) return;
+    c.font = '600 12px Arial, sans-serif';
+    c.textBaseline = 'middle';
+    this.paintOutline(c, p);
+    for (const i of p.items) this.paintItem(c, i);
+    this.paintDraft(c, p);
+  }
+
+  private path(c: CanvasRenderingContext2D, pts: Pt[], close: boolean) {
+    c.beginPath();
+    for (const q of pts) {
+      const s = this.toScreen(q);
+      c.lineTo(s.x, s.y);
+    }
+    if (close) c.closePath();
+  }
+
+  private paintOutline(c: CanvasRenderingContext2D, p: Project) {
+    const pts = this.drag?.kind === 'vertex' ? this.drag.points : p.outline;
+    if (pts.length < 2 || this.tool === 'contour') return;
+    this.path(c, pts, true);
+    c.strokeStyle = p.outlineOk ? '#1d47c4' : RED;
+    c.lineWidth = this.selected === 'contour' ? 4 : 2.5;
+    c.setLineDash(p.outlineOk ? [] : [10, 5]);
+    c.stroke();
+    c.setLineDash([]);
+    if (this.editsOutline()) for (const q of pts) this.grip(c, this.toScreen(q));
+  }
+
+  private grip(c: CanvasRenderingContext2D, s: Pt) {
+    c.fillStyle = '#fff';
+    c.strokeStyle = '#16202c';
+    c.lineWidth = 1.5;
+    c.fillRect(s.x - GRIP / 2, s.y - GRIP / 2, GRIP, GRIP);
+    c.strokeRect(s.x - GRIP / 2, s.y - GRIP / 2, GRIP, GRIP);
+  }
+
+  private paintItem(c: CanvasRenderingContext2D, item: Item) {
+    const d = this.drag;
+    const r0: Rect = d && (d.kind === 'move' || d.kind === 'grip') && d.id === item.id ? d.now : item;
+    const r = this.screenRect(r0);
+    const color = item.doubt ? RED : COLORS[item.kind];
+    const on = item.id === this.selected;
+    c.strokeStyle = c.fillStyle = color;
+    if (item.kind === 'issue') {
+      const m = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+      c.beginPath();
+      c.arc(m.x, m.y, Math.max(6, Math.min(14, r.w / 2)), 0, 7);
+      c.fill();
+      this.tag(c, `${item.name || 'Issue'}${item.up ? ` · ${item.up} UP` : ''}`, m.x + 12, m.y, color);
+    } else {
+      // Un poteau reste repérable même vu de loin.
+      const min = item.kind === 'poteau' ? 7 : 2;
+      const w = Math.max(min, Math.abs(r.w)), h = Math.max(min, Math.abs(r.h));
+      const x = Math.min(r.x, r.x + r.w) - (w - Math.abs(r.w)) / 2, y = Math.min(r.y, r.y + r.h) - (h - Math.abs(r.h)) / 2;
+      c.globalAlpha = item.kind === 'poteau' ? 0.55 : 0.14;
+      c.fillRect(x, y, w, h);
+      c.globalAlpha = 1;
+      c.lineWidth = on ? 3 : item.doubt ? 2 : 1.5;
+      c.strokeRect(x, y, w, h);
+      if (item.kind === 'poteau' && item.doubt) {
+        c.beginPath();
+        c.arc(x + w / 2, y + h / 2, Math.max(14, w), 0, 7);
+        c.lineWidth = 2.5;
+        c.stroke();
+      }
+      if (item.name && (on || Math.max(w, h) > 90)) this.tag(c, item.name, x + 4, y + 10, color);
+    }
+    if (on && item.kind !== 'issue') for (const q of this.corners(r0)) this.grip(c, this.toScreen(q));
+    if (on && item.kind === 'issue') {
+      c.beginPath();
+      c.arc(r.x + r.w / 2, r.y + r.h / 2, Math.max(6, Math.min(14, r.w / 2)) + 4, 0, 7);
+      c.lineWidth = 2;
+      c.stroke();
+    }
+  }
+
+  private tag(c: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {
+    const w = c.measureText(text).width;
+    c.fillStyle = '#ffffffe6';
+    c.fillRect(x - 3, y - 9, w + 6, 18);
+    c.fillStyle = color;
+    c.fillText(text, x, y);
+  }
+
+  private paintDraft(c: CanvasRenderingContext2D, p: Project) {
+    c.strokeStyle = c.fillStyle = '#1d47c4';
+    c.lineWidth = 2;
+    if (this.drag?.kind === 'new') {
+      const r = this.screenRect(this.drag.now);
+      c.strokeRect(r.x, r.y, r.w, r.h);
+      const m = (v: number) => (Math.abs(v) * p.scale).toFixed(2).replace('.', ',');
+      const n = this.drag.now;
+      this.tag(c, `${m(n.x1 - n.x0)} × ${m(n.y1 - n.y0)} m`, r.x + r.w + 10, r.y + r.h + 12, '#1d47c4');
+    }
+    if (!this.points.length) return;
+    const loose = this.cursor && (this.tool === 'contour' || this.points.length === 1);
+    const pts = loose ? [...this.points, this.cursor!] : this.points;
+    this.path(c, pts, false);
+    c.stroke();
+    for (const q of this.points) this.grip(c, this.toScreen(q));
+    if (this.tool === 'mesurer' && pts.length === 2) {
+      const a = this.toScreen(pts[0]), b = this.toScreen(pts[1]);
+      this.tag(c, `${(dist(pts[0], pts[1]) * p.scale).toFixed(2).replace('.', ',')} m`, (a.x + b.x) / 2 + 8, (a.y + b.y) / 2 - 12, '#1d47c4');
+    }
+  }
+}

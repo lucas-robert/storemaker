@@ -1,1 +1,40 @@
-# storemaker
+# Storemaker
+
+Outil personnel pour se projeter dans l'implantation d'un magasin à partir du plan de l'architecte.
+Tout se passe dans le navigateur : pas de compte, pas de serveur, le plan reste sur l'ordinateur.
+
+## Où on en est
+
+1. **Lire et valider le plan** : fait.
+2. Calepiner une zone : à venir.
+3. Ajuster et alerter : à venir.
+4. Répartir les familles : à venir.
+5. Exporter en PDF coté et DXF : à venir.
+
+Les règles d'implantation sont dans [docs/regles-implantation.md](docs/regles-implantation.md).
+
+## Utiliser l'outil
+
+1. Ouvre un plan PDF exporté d'un logiciel de dessin. Un plan scanné n'est pas lisible.
+2. Contrôle l'échelle sur une cote connue.
+3. Masque les calques inutiles, ou corrige leur rôle.
+4. Tranche chaque point rouge. L'implantation reste verrouillée tant qu'il en reste un.
+5. Exporte le plan nettoyé : le fichier `.storemaker` se rouvre sur un autre ordinateur, sans le PDF.
+
+## Développer
+
+```sh
+npm install
+npm run dev     # page de développement
+npm test        # tests
+npm run build   # dist/index.html, une page autonome qui s'ouvre d'un double-clic
+```
+
+| Dossier | Contenu |
+| --- | --- |
+| `src/core` | Format interne du plan, reconnaissance, validation, fichier `.storemaker`. Ne dépend pas de l'écran. |
+| `src/core/detect` | Une reconnaissance par fichier : poteaux, issues, meubles, contour, textes. |
+| `src/pdf` | Conversion d'un PDF vers le format interne. Un lecteur DWG viendra à côté. |
+| `src/app` | L'écran, et le moteur qui tourne en arrière-plan. |
+
+**Ne jamais ajouter de plan de magasin au dépôt**, ni de données qui en sont tirées. Les tests fabriquent leurs propres plans.

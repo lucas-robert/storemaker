@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# Les plans de magasin ne vont jamais dans le dépôt
+*.pdf
+*.dwg
+*.dxf
+*.storemaker
+/prive/
