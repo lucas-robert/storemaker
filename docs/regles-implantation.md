@@ -1,0 +1,137 @@
+# Règles d'implantation
+
+Ce fichier liste les règles de Storemaker pour implanter des gondoles dans une surface de vente.
+Il ne contient que des règles générales, aucune donnée propre à un magasin.
+
+Chaque règle porte un état :
+
+- **Décidé** : dit ou confirmé par Lucas.
+- **À confirmer** : compris ou proposé en cours de discussion, pas encore validé tel quel.
+
+Les longueurs sont en mètres. Quand une règle change, elle change ici en même temps que dans le code.
+
+## 1. Le plan
+
+| Règle | État |
+| --- | --- |
+| Le plan doit être validé avant toute implantation. Tant qu'il reste un point à vérifier, l'implantation est verrouillée. | Décidé |
+| Les endroits douteux apparaissent en rouge sur le plan. L'utilisateur les confirme, les supprime ou les corrige. | Décidé |
+| Les poteaux sont toujours alignés en file. On s'en sert pour les chercher. | Décidé |
+| Un croisement de files sans poteau dessiné est signalé comme poteau supposé, à valider. | Décidé |
+| Le plan nettoyé s'exporte dans un fichier qui se rouvre sur un autre ordinateur. | Décidé |
+| Le résultat est une base de travail pour les agenceurs, rien n'est figé. | Décidé |
+
+## 2. Périmètre et modes
+
+| Règle | État |
+| --- | --- |
+| La première version implante les gondoles de la surface de vente. Caisses, froid et stands restent fixes. | Décidé |
+| Deux modes d'égale importance : repartir d'une surface vidée de ses gondoles, ou modifier l'implantation actuelle. | Décidé |
+
+## 3. Gondoles
+
+| Règle | Valeur | État |
+| --- | --- | --- |
+| Largeur d'un élément de base | 1,33 | Décidé |
+| Profondeur d'une face | 0,50 | Décidé |
+| Profondeur d'une gondole double face | 1,00 | Décidé |
+| Éléments par face avant une allée transversale | 15 au plus | Décidé |
+| Toutes les profondeurs d'élément sont possibles. | | Décidé |
+| Des éléments moins larges peuvent combler la fin d'une rangée. | | Décidé |
+
+### Têtes de gondole
+
+| Règle | Valeur | État |
+| --- | --- | --- |
+| Une tête à chaque bout de rangée, par défaut | | Décidé |
+| Profondeur d'une tête | 0,50 | Décidé |
+| Largeur d'une tête : celle des deux faces réunies | 1,00 en 50 + 50 | Décidé |
+| Largeur avec une face palettes | 1,30 en 50 + 80 | Décidé |
+| Largeur avec deux faces palettes | 1,60 en 80 + 80 | Décidé |
+
+### Faces palettes
+
+| Règle | État |
+| --- | --- |
+| Les familles posées sur palettes au sol (animalerie, hygiène papier, eau, lait, bière, etc.) prennent des éléments de 0,80 de profondeur. Elles sont signalées dans la liste des éléments par famille. | Décidé |
+| Une face est toujours entièrement en 0,80, pour que rien ne ressorte dans l'allée. | Décidé |
+| Une face en 0,80 non remplie est complétée avec une autre famille. | Décidé |
+
+## 4. Poteaux
+
+| Règle | État |
+| --- | --- |
+| Jamais de poteau dans une allée. C'est une règle ferme. | Décidé |
+| Les rangées se calent donc sur les files de poteaux. | Décidé |
+| À l'endroit du poteau, les éléments sont moins profonds. | Décidé |
+
+## 5. Allées
+
+Les largeurs se mesurent entre gondoles nues, porte-étiquettes non compris.
+
+| Règle | Valeur | État |
+| --- | --- | --- |
+| Allée principale | 2,40 au moins (4 UP) | Décidé |
+| Allée secondaire | 1,80 au moins (3 UP) | Décidé |
+| Allée de pourtour, devant les murales | 2,40 | Décidé |
+| Allée devant des palettes | 2,20 souhaités, 1,80 au moins | À confirmer |
+| L'espace restant est réparti sur toutes les allées. | | Décidé |
+
+Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ». C'est compris comme une cible, et non comme un minimum.
+
+## 6. Zones du magasin
+
+| Règle | État |
+| --- | --- |
+| L'entrée se fait par une allée centrale de 12 m de large. | Décidé |
+| Non alimentaire à droite, alimentaire à gauche, frais au fond à gauche. | Décidé |
+| Hygiène, entretien, papier et animalerie vont à droite, avec le non alimentaire. | Décidé |
+| Le bébé va à gauche, côté alimentaire. | Décidé |
+| Le sens des rayons du plan d'origine est gardé par défaut. L'outil peut proposer une variante. | Décidé |
+
+## 7. Plots promotionnels
+
+| Règle | Valeur | État |
+| --- | --- | --- |
+| Place | dans l'allée centrale | Décidé |
+| Taille d'un plot | 1,60 × 3,60 (6 palettes) | Décidé |
+| Entre deux plots, en profondeur | 1,40 au moins | Décidé |
+| Passage de gauche à droite | 2,00 au moins de chaque côté de chaque plot | À confirmer |
+
+Les 2 m sont confirmés. « De chaque côté de chaque plot » est la lecture retenue, à confirmer.
+
+## 8. Gondoles murales
+
+| Règle | État |
+| --- | --- |
+| Profondeur de 0,50. | Décidé |
+| Une murale porte la même famille que les gondoles au bout desquelles elle se trouve. | Décidé |
+
+## 9. Éléments par famille
+
+| Règle | État |
+| --- | --- |
+| L'implantation part d'un nombre d'éléments de gondole par famille. | Décidé |
+| Les éléments muraux sont compris dans ce total. | Décidé |
+
+## 10. Retouches à la main
+
+| Règle | État |
+| --- | --- |
+| Quand on déplace une gondole, rien d'autre ne bouge. | Décidé |
+| Une alerte apparaît si une allée devient trop étroite. | Décidé |
+| Une gondole peut être verrouillée. | Décidé |
+| Un bouton « Recalculer autour » réimplante le reste sans toucher à ce qui est verrouillé. | Décidé |
+
+## 11. Alertes et sécurité
+
+| Règle | État |
+| --- | --- |
+| Deux niveaux, rouge et orange. Les alertes ne bloquent rien et leurs seuils sont réglables. | À confirmer |
+| Distance maximale à parcourir jusqu'à une issue : 50 m avec le choix entre plusieurs issues, 30 m en cul-de-sac. | À confirmer |
+
+Le principe des alertes a été proposé sans objection de Lucas, mais pas validé point par point.
+
+**Les 50 m et 30 m sont cités de mémoire et n'ont pas été vérifiés sur le texte officiel.** Ils ne doivent pas servir à juger de la conformité d'un magasin tant que ce contrôle n'est pas fait.
+
+Storemaker aide à se projeter. Il ne remplace ni l'avis d'un bureau de contrôle, ni celui de la commission de sécurité.
