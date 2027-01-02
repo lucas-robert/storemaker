@@ -93,3 +93,8 @@ aside { display: flex; flex-direction: column; gap: 14px; padding: 16px; overflo
 .swatch.tete { background: #8fa3b8; }
 .swatch.palette { background: #b9dcc6; }
 .swatch.creux { background: #f6c56b; }
+.swatch.mural { background: #d9cdea; }
+.pick { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 4px 8px; border: 0; text-align: left; }
+.pick span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick .soft { flex: none; }
+.pick[aria-pressed='true'] .soft { color: #fff; }

@@ -1,4 +1,5 @@
 import { centre, polygonArea, type Pt, type Rect } from './geometry.ts';
+import type { Walls } from './layout/walls.ts';
 import type { Zone } from './layout/zones.ts';
 import type { Role } from './roles.ts';
 
@@ -35,6 +36,8 @@ export interface Project {
   removed: Rect[];
   /** Zones à remplir de gondoles. */
   zones: Zone[];
+  /** Gondoles murales ; null tant que la question n'a pas été posée. */
+  walls: Walls | null;
 }
 
 export interface Doubt {

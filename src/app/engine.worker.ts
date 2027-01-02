@@ -4,7 +4,9 @@ import * as pdfjs from 'pdfjs-dist';
 import * as pdfWorker from 'pdfjs-dist/build/pdf.worker.mjs';
 import { load, save } from '../core/file.ts';
 import type { Pt } from '../core/geometry.ts';
+import { furnitureCorners } from '../core/layout/attract.ts';
 import { currentDirection } from '../core/layout/direction.ts';
+import { findKeeps } from '../core/layout/walls.ts';
 import type { Project } from '../core/project.ts';
 import { openPlan, readPlan } from '../core/readPlan.ts';
 import { pathCount, type Scene } from '../core/scene.ts';
@@ -36,7 +38,12 @@ self.onmessage = async ({ data: m }: MessageEvent<Request>) => {
       transfer.push(file.buffer);
       value = file;
     } else if (m.type === 'direction') value = currentDirection(need(), m.roles, m.rect);
-    else if (m.type === 'snap') value = snap(need(), m.at, m.reach);
+    else if (m.type === 'keeps') value = findKeeps(need());
+    else if (m.type === 'corners') {
+      const list = furnitureCorners(need(), m.roles, m.shown, m.scale, m.rect);
+      transfer.push(list.buffer);
+      value = list;
+    } else if (m.type === 'snap') value = snap(need(), m.at, m.reach);
     else if (m.type === 'draw') {
       lastDraw = m.id;
       const canvas = new OffscreenCanvas(m.width, m.height);

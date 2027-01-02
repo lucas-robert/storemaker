@@ -15,6 +15,10 @@ export const RULES = {
   cross: 240,
   /** Gondole murale et allée de pourtour. */
   setback: 50 + 240,
+  /** Pourtour seul, quand les murs restent nus. */
+  bareSetback: 240,
+  /** Largeur prévue de l'allée centrale. */
+  centralAisle: 1200,
   /** Passage gardé autour des meubles fixes, murs et issues. */
   clearance: 180,
   /** Sous cette profondeur, pas d'élément devant le poteau. */
@@ -34,14 +38,18 @@ export interface LayoutInput {
   width: number;
   posts: Rect[];
   obstacles: Rect[];
+  /** Surfaces sans gondoles mais que l'on peut border, comme l'allée centrale. */
+  reserved: Rect[];
+  /** Distance à garder le long du contour. */
+  setback: number;
   /** Contour de la surface de vente ; vide s'il n'y a pas à en tenir compte. */
   outline: Pt[];
   aisle: number;
   cross: number;
   /** Vrai si la zone comprend une allée de chaque côté. */
   sides: boolean;
-  /** Vrai si cette face est réservée aux palettes. */
-  pallet: (row: number, side: Side) => boolean;
+  /** Faces réservées aux palettes : numéro de rangée à partir de 0, puis a ou b. */
+  pallets: string[];
 }
 
 export interface Piece extends Rect {
@@ -81,14 +89,14 @@ export interface Layout {
 }
 
 const m = (cm: number) => (cm / 100).toFixed(2).replace('.', ',');
-const many = (n: number, one: string, more: string) => `${n} ${n > 1 ? more : one}`;
+export const many = (n: number, one: string, more: string) => `${n} ${n > 1 ? more : one}`;
 const grow = (r: Rect, by: number): Rect => ({ x0: r.x0 - by, y0: r.y0 - by, x1: r.x1 + by, y1: r.y1 + by });
-const meet = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+export const meet = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 const contains = (a: Rect, b: Rect) => a.x0 <= b.x0 && a.y0 <= b.y0 && a.x1 >= b.x1 && a.y1 >= b.y1;
 const outward = (r: Rect): Rect => ({ x0: Math.floor(r.x0 + 1e-6), y0: Math.floor(r.y0 + 1e-6), x1: Math.ceil(r.x1 - 1e-6), y1: Math.ceil(r.y1 - 1e-6) });
 
 /** Distance d'un rectangle à un segment, nulle s'ils se touchent. */
-function rectToSegment(r: Rect, a: Pt, b: Pt): number {
+export function rectToSegment(r: Rect, a: Pt, b: Pt): number {
   // Partie du segment située dans le rectangle (Liang-Barsky).
   let t0 = 0, t1 = 1;
   const clip = (d: number, lo: number, hi: number) => {
@@ -112,14 +120,16 @@ export function layOut(z: LayoutInput): Layout {
   const zone: Rect = { x0: 0, y0: 0, x1: length, y1: width };
   const posts = z.posts.map(outward).filter((p) => meet(p, zone));
   const near = z.obstacles.map((o) => grow(outward(o), RULES.clearance)).filter((o) => meet(o, zone));
+  const reserved = z.reserved.map(outward).filter((r) => meet(r, zone));
   const o = z.outline;
+  const pallet = (row: number, side: Side) => z.pallets.includes(`${row}${side}`);
 
   /** Vrai si un meuble peut occuper ce rectangle. */
   const free = (r: Rect): boolean => {
-    if (near.some((n) => meet(n, r))) return false;
+    if (near.some((n) => meet(n, r)) || reserved.some((n) => meet(n, r))) return false;
     if (o.length < 3) return true;
     if (!inside(o, { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 })) return false;
-    for (let i = 0, j = o.length - 1; i < o.length; j = i++) if (rectToSegment(r, o[j], o[i]) < RULES.setback - 1) return false;
+    for (let i = 0, j = o.length - 1; i < o.length; j = i++) if (rectToSegment(r, o[j], o[i]) < z.setback - 1) return false;
     return true;
   };
   const lineFree = (along: 'x' | 'y', at: number): boolean => {
@@ -141,7 +151,7 @@ export function layOut(z: LayoutInput): Layout {
 
   // Un poteau collé à un mur ou à un meuble fixe ne peut pas être dans une rangée : il ne cale rien.
   const held = posts.filter(free);
-  const faces = (n: number): [number, number] => [z.pallet(n, 'a') ? RULES.palletFace : RULES.face, z.pallet(n, 'b') ? RULES.palletFace : RULES.face];
+  const faces = (n: number): [number, number] => [pallet(n, 'a') ? RULES.palletFace : RULES.face, pallet(n, 'b') ? RULES.palletFace : RULES.face];
   const side = (at: number, relaxed: boolean): Edge => ({ min: z.sides && !relaxed ? Math.max(at, z.aisle) : at, aisle: z.sides });
   const rowsFor = (list: Rect[], left: boolean, right: boolean) =>
     placeRows({
@@ -150,7 +160,7 @@ export function layOut(z: LayoutInput): Layout {
       start: side(rowsIn[0], left),
       end: side(width - rowsIn[1], right),
       faces,
-      gap: (n) => ({ min: z.aisle, want: z.pallet(n - 1, 'b') || z.pallet(n, 'a') ? Math.max(z.aisle, RULES.palletAisle) : z.aisle }),
+      gap: (n) => ({ min: z.aisle, want: pallet(n - 1, 'b') || pallet(n, 'a') ? Math.max(z.aisle, RULES.palletAisle) : z.aisle }),
       minDepth: RULES.minDepth,
     });
 
@@ -220,9 +230,9 @@ export function layOut(z: LayoutInput): Layout {
   const last = out.rows[out.rows.length - 1];
   const edges = [starts[0], width - last.from - last.faces[0] - last.faces[1]];
   if (z.sides) for (const [i, e] of edges.entries()) if (e < z.aisle) warn('orange', `Un poteau impose une rangée à ${m(e)} m du bord de la zone (${i ? 'dernière' : 'première'} rangée). Garde ${m(z.aisle - e)} m libres à côté.`);
-  const tight = out.aisles.filter((a, i) => a.to - a.from < RULES.palletAisle && (z.pallet(i, 'b') || z.pallet(i + 1, 'a')));
+  const tight = out.aisles.filter((a, i) => a.to - a.from < RULES.palletAisle && (pallet(i, 'b') || pallet(i + 1, 'a')));
   if (tight.length) warn('orange', `${many(tight.length, 'allée devant palettes fait', 'allées devant palettes font')} moins de ${m(RULES.palletAisle)} m (${m(Math.min(...tight.map((a) => a.to - a.from)))} m au plus étroit).`);
-  if (trimmed) warn('orange', 'Des rangées sont raccourcies ou retirées autour des murs, des issues et des meubles fixes.');
+  if (trimmed) warn('orange', 'Des rangées sont raccourcies ou retirées autour des murs, des issues, des meubles fixes, de l’allée centrale ou des gondoles voisines.');
   return out;
 }
 
