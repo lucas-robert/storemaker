@@ -265,11 +265,17 @@ async function exportPlan() {
   }
 }
 
-function pick() {
-  const input = el('input', { type: 'file', accept: '.pdf,.storemaker' });
-  input.onchange = () => input.files?.[0] && void open(input.files[0]);
-  input.click();
-}
+/** Gardé dans la page : détaché, le navigateur peut le jeter avant d'avoir ouvert la fenêtre de choix. */
+const picker = el('input', { type: 'file', accept: '.pdf,.storemaker', hidden: true });
+picker.onchange = () => {
+  const file = picker.files?.[0];
+  // Vidé pour pouvoir rouvrir deux fois de suite le même fichier.
+  picker.value = '';
+  if (file) void open(file);
+};
+document.body.append(picker);
+
+const pick = () => picker.click();
 
 /* ---------- Écrans ---------- */
 
