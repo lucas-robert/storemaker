@@ -13,6 +13,8 @@ export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'entree' | 'fixe
 export interface Planting {
   zones: ShownZone[];
   walls: WallPiece[];
+  /** Allées en cul-de-sac, par zone. */
+  deadEnds: Map<string, Pt[]>;
   /** Vrai tant que les murales ne sont qu'une proposition. */
   draft: boolean;
 }
@@ -548,6 +550,7 @@ export class PlanView {
     if (this.planting) {
       this.paintWalls(c, this.planting);
       for (const z of this.planting.zones) this.paintZone(c, z);
+      for (const q of [...this.planting.deadEnds.values()].flat()) this.paintDeadEnd(c, this.toScreen(q));
     }
     this.paintDraft(c, p);
     if (this.caught) {
@@ -665,6 +668,16 @@ export class PlanView {
       c.strokeRect(r.x, r.y, r.w, r.h);
     }
     c.setLineDash([]);
+  }
+
+  /** Panneau d'impasse au milieu de l'allée. */
+  private paintDeadEnd(c: CanvasRenderingContext2D, s: Pt) {
+    c.beginPath();
+    c.arc(s.x, s.y, 8, 0, 7);
+    c.fillStyle = RED;
+    c.fill();
+    c.fillStyle = '#fff';
+    c.fillRect(s.x - 5, s.y - 1.5, 10, 3);
   }
 
   private paintZone(c: CanvasRenderingContext2D, { zone, planted: { layout, toPage } }: ShownZone) {

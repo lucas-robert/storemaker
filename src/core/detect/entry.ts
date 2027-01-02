@@ -7,8 +7,10 @@ export interface Entry extends Pt {
 
 /** Ce qui trahit une entrée, du plus sûr au plus vague, et jusqu'où chercher autour du contour (m). */
 const CLUES: { re: RegExp; reach: number; name: string }[] = [
-  { re: /^entr[ée]es?( (du |de la |des )?(magasin|hyper\w*|super\w*|client\w*|public|vente|surface).*)?$/i, reach: 8, name: 'entrée' },
+  { re: /^entr[ée]es? (du |de la |des )?(magasin|hyper\w*|super\w*|client\w*|public|vente|surface)/i, reach: 8, name: 'entrée du magasin' },
+  // Le portillon « sortie sans achat » borde toujours l'entrée des clients, alors qu'un simple « Entrée » peut être un sas.
   { re: /sans achats?\b/i, reach: 6, name: 'sortie sans achat' },
+  { re: /^entr[ée]es?$/i, reach: 8, name: 'entrée' },
   { re: /portillons? (d['’ ])?entr[ée]e|portiques?|tourniquet/i, reach: 6, name: 'portillon' },
   { re: /^accueil( magasin| client\w*)?$/i, reach: 8, name: 'accueil' },
 ];
