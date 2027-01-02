@@ -141,6 +141,10 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | Règle | État |
 | --- | --- |
 | L'implantation part d'un nombre d'éléments de gondole par famille. | Décidé |
+| L'utilisateur choisit le nombre de familles et remplit la liste, ou importe un CSV. | Décidé |
+| Chaque famille a un nom, un univers, un nombre entier d'éléments, et une case « palettes » pour les éléments de 0,80. | À confirmer |
+| Un import remplace toute la liste. Ce qui n'est pas compris reste vide et se signale. | À confirmer |
+| Un élément moins large ou moins profond compte pour un élément dans la comparaison avec le plan. | À confirmer |
 | Les éléments muraux sont compris dans ce total. | Décidé |
 | Le vrac se déclare comme une famille à part, avec son propre nombre d'éléments (étape 4). | Décidé |
 | Ordre des familles, de l'entrée vers le fond, à droite en entrant : textile, bazar, DPH (étape 4). | Décidé |

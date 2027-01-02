@@ -34,6 +34,7 @@ export function openPlan(scene: Scene, name: string, unit = POINT): Project {
     removed: [],
     zones: [],
     walls: null,
+    families: [],
   };
   return readPlan(scene, project, true);
 }

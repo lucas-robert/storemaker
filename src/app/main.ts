@@ -3,6 +3,10 @@ import {
   add, area, confirm, describe, doubts, isValidated, KIND_LABEL, place, remove, setOutline, setScale,
   type Doubt, type Item, type Kind, type Project,
 } from '../core/project.ts';
+import {
+  decodeCsv, editFamily, MAX_FAMILIES, needs, parseCsv, readCount, removeFamily, resizeFamilies, templateFamilies, toCsv, UNIVERSES,
+  type Family, type Universe,
+} from '../core/families.ts';
 import { exitWidth } from '../core/detect/exits.ts';
 import { RULES, type Side } from '../core/layout/layout.ts';
 import { editZone, faceKey, headsByZone, newZone, plantAll, removeZone, tally, type Direction, type Tally, type Zone, type ZoneKind } from '../core/layout/zones.ts';
@@ -16,13 +20,14 @@ import { el } from './dom.ts';
 import type { Opened } from './messages.ts';
 import { PlanView, type Planting, type ShownZone, type Tool } from './view.ts';
 
-type Step = 'echelle' | 'calques' | 'verifier' | 'implanter';
+type Step = 'echelle' | 'calques' | 'verifier' | 'implanter' | 'familles';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'echelle', label: '1. Échelle' },
   { id: 'calques', label: '2. Calques' },
   { id: 'verifier', label: '3. Vérifier' },
   { id: 'implanter', label: '4. Implanter' },
+  { id: 'familles', label: '5. Familles' },
 ];
 
 const fr = (v: number, d = 2) => v.toFixed(d).replace('.', ',');
@@ -43,6 +48,9 @@ let measured: number | null = null;
 let filter = '';
 let dirty = false;
 let rolesChanged = false;
+/** Ce que le dernier import CSV a laissé à vérifier. */
+let csvNotes: string[] = [];
+let csvDone = '';
 
 const engine = new Engine((text) => {
   busy = text;
@@ -55,6 +63,7 @@ const view = new PlanView({
   select(id) {
     selected = id;
     if (id === 'contour' || project?.items.some((i) => i.id === id)) step = 'verifier';
+    else if (id && step === 'familles') step = 'implanter';
     render();
   },
   place: (id, r) => change(project!.zones.some((z) => z.id === id) ? editZone(project!, id, r) : place(project!, id, r)),
@@ -103,7 +112,9 @@ let keeps: Keep[] = [];
 
 /** Tout ce qui est implanté, recalculé seulement quand le projet change. */
 function planting(p: Project): Planting {
-  if (shownFor !== p) {
+  // Remplir la liste des familles ne déplace aucune gondole.
+  const same = shownFor && (Object.keys(p) as (keyof Project)[]).every((k) => k === 'families' || p[k] === shownFor![k]);
+  if (!same) {
     const done = plantAll(p);
     const walls = plantWalls(p, p.walls ?? { on: true, keep: keeps, skip: [] });
     shownNow = {
@@ -159,6 +170,8 @@ function undo() {
   const last = past.pop();
   if (!last) return;
   project = last;
+  csvNotes = [];
+  csvDone = '';
   if (![...last.items, ...last.zones].some((i) => i.id === selected)) selected = null;
   if (step === 'implanter' && !isValidated(last)) step = 'verifier';
   render();
@@ -210,6 +223,8 @@ async function open(file: File) {
     past = [];
     dirty = false;
     rolesChanged = false;
+    csvNotes = [];
+    csvDone = '';
     selected = null;
     measured = null;
     tool = 'choisir';
@@ -250,16 +265,22 @@ async function reread(freshOutline: boolean) {
   }
 }
 
+const fileName = () => project!.name.replace(/[\\/:*?"<>|]/g, '-') || 'plan';
+
+function download(content: Blob, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(content);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 async function exportPlan() {
   busy = 'Export du plan nettoyé';
   render();
   try {
     const bytes = await engine.ask<Uint8Array<ArrayBuffer>>({ type: 'save', project: project! });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-    a.download = `${project!.name.replace(/[\\/:*?"<>|]/g, '-') || 'plan'}.storemaker`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    download(new Blob([bytes], { type: 'application/octet-stream' }), `${fileName()}.storemaker`);
     dirty = false;
   } catch (e) {
     error = (e as Error).message;
@@ -270,16 +291,39 @@ async function exportPlan() {
 }
 
 /** Gardé dans la page : détaché, le navigateur peut le jeter avant d'avoir ouvert la fenêtre de choix. */
-const picker = el('input', { type: 'file', accept: '.pdf,.storemaker', hidden: true });
-picker.onchange = () => {
-  const file = picker.files?.[0];
-  // Vidé pour pouvoir rouvrir deux fois de suite le même fichier.
-  picker.value = '';
-  if (file) void open(file);
-};
-document.body.append(picker);
+function chooser(accept: string, use: (file: File) => Promise<void>) {
+  const input = el('input', { type: 'file', accept, hidden: true });
+  input.onchange = () => {
+    const file = input.files?.[0];
+    // Vidé pour pouvoir rouvrir deux fois de suite le même fichier.
+    input.value = '';
+    if (file) void use(file);
+  };
+  document.body.append(input);
+  return () => input.click();
+}
 
-const pick = () => picker.click();
+const pick = chooser('.pdf,.storemaker', open);
+const pickCsv = chooser('.csv,.txt,text/csv', importFamilies);
+
+async function importFamilies(file: File) {
+  error = '';
+  csvNotes = [];
+  csvDone = '';
+  try {
+    const { families, notes } = parseCsv(decodeCsv(new Uint8Array(await file.arrayBuffer())));
+    const before = project!.families.length;
+    csvNotes = notes;
+    csvDone = `${count(families.length, 'famille lue', 'familles lues')} dans ${file.name}.${before ? ' La liste d’avant est remplacée : « Annuler » la ramène.' : ''}`;
+    step = 'familles';
+    tool = 'choisir';
+    selected = null;
+    change({ ...project!, families });
+  } catch (e) {
+    error = (e as Error).message;
+    render();
+  }
+}
 
 /* ---------- Écrans ---------- */
 
@@ -289,8 +333,8 @@ function render() {
   const scroll = root.querySelector('aside')?.scrollTop ?? 0;
   if (!project) root.replaceChildren(welcome());
   else {
-    root.replaceChildren(header(project), el('main', {}, panel(project), plan()));
-    view.show(project, selected, tool, step === 'implanter' ? planting(project) : null);
+    root.replaceChildren(header(project), el('main', { className: step === 'familles' ? 'wide' : '' }, panel(project), plan()));
+    view.show(project, selected, tool, step === 'implanter' || (step === 'familles' && planted(project)) ? planting(project) : null);
     root.querySelector('aside')!.scrollTop = scroll;
   }
   if (keep) {
@@ -353,7 +397,7 @@ function header(p: Project) {
       'div',
       { className: 'file' },
       el('span', { className: 'name', title: p.name, role: 'status' }, busy ? `${busy}…` : p.name),
-      el('button', { onclick: undo, disabled: !past.length || !!busy, title: 'Ctrl + Z' }, 'Annuler'),
+      el('button', { id: 'annuler', onclick: undo, disabled: !past.length || !!busy, title: 'Ctrl + Z' }, 'Annuler'),
       el('button', { onclick: pick, disabled: !!busy }, 'Ouvrir'),
       el('button', { onclick: () => void exportPlan(), disabled: !!busy }, 'Exporter le plan'),
     ),
@@ -361,7 +405,7 @@ function header(p: Project) {
 }
 
 function panel(p: Project) {
-  const body = step === 'echelle' ? scalePanel(p) : step === 'calques' ? layersPanel(p) : step === 'verifier' ? checkPanel(p) : plantPanel(p);
+  const body = step === 'echelle' ? scalePanel(p) : step === 'calques' ? layersPanel(p) : step === 'verifier' ? checkPanel(p) : step === 'familles' ? familiesPanel(p) : plantPanel(p);
   return el('aside', { ariaLabel: 'Réglages' }, error ? el('p', { className: 'error', role: 'alert' }, error) : null, ...body);
 }
 
@@ -680,6 +724,7 @@ function plantPanel(p: Project) {
       ? el('div', { className: 'card' }, el('h3', {}, 'Total'), ...summary(total), el('p', {}, `Têtes de gondole, hors total des familles : ${headsByZone(p, new Map(zones.map((z) => [z.zone.id, z.planted]))).map((h) => `${h.heads} TG ${h.name}`).join(', ')}.`), walls.length ? el('p', {}, `Avec les murs : ${count(total.elements + walls.length, 'élément')}.`) : null)
       : null,
     shelves.length ? legend() : null,
+    shelves.length ? el('button', { className: 'main', onclick: () => { step = 'familles'; tool = 'choisir'; selected = null; render(); } }, 'Continuer vers les familles') : null,
     el('button', { onclick: () => void exportPlan() }, 'Exporter le plan et ses zones'),
   ];
 }
@@ -752,6 +797,116 @@ function zoneCard({ zone: z, planted: { layout } }: ShownZone, dead: number) {
   );
 }
 
+/** Les gondoles sont posées et visibles : on peut les comparer au besoin des familles. */
+const planted = (p: Project) => isValidated(p) && !!p.walls;
+
+/**
+ * Enregistre une saisie sans redessiner la liste : on passe d'une case à l'autre au clavier
+ * sans perdre ce qu'on est en train d'écrire.
+ */
+function typeFamily(id: string, v: Partial<Omit<Family, 'id'>>) {
+  past = [...past.slice(-99), project!];
+  project = editFamily(project!, id, v);
+  dirty = true;
+  (document.getElementById('annuler') as HTMLButtonElement).disabled = false;
+  document.getElementById('bilan')?.replaceWith(familiesSummary(project));
+}
+
+function familiesPanel(p: Project) {
+  const resize = (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const n = readCount(input.value);
+    if (n == null || n > MAX_FAMILIES) {
+      input.setCustomValidity(`Écris un nombre entre 0 et ${MAX_FAMILIES}`);
+      input.reportValidity();
+      return;
+    }
+    // Redessiner tout de suite avalerait le clic qui a fait quitter le champ.
+    setTimeout(() => change(resizeFamilies(project!, n)), 150);
+  };
+  return [
+    el('h2', {}, 'Familles'),
+    el('p', {}, 'Indique combien de familles tu veux implanter, puis remplis la liste. Ou importe-la depuis un fichier CSV.'),
+    el('div', { className: 'card' },
+      el('label', { className: 'field' }, 'Nombre de familles', el('input', { type: 'text', id: 'nb-familles', size: 6, inputMode: 'numeric', defaultValue: String(p.families.length), onfocus: selectAll, onkeydown: leaveOnEnter, oninput: clearError, onchange: resize })),
+      el('div', { className: 'row' },
+        el('button', { className: p.families.length ? '' : 'main', onclick: pickCsv }, 'Importer un CSV'),
+        el('button', { onclick: () => download(new Blob([toCsv(templateFamilies())], { type: 'text/csv' }), 'modele-familles.csv') }, 'Télécharger un modèle'),
+        p.families.length ? el('button', { onclick: () => download(new Blob([toCsv(project!.families)], { type: 'text/csv' }), `${fileName()}-familles.csv`) }, 'Exporter en CSV') : null,
+      ),
+    ),
+    csvDone ? el('p', { className: 'status done', role: 'status' }, csvDone) : null,
+    csvNotes.length ? el('div', { className: 'notice' }, el('b', {}, 'À vérifier dans cet import'), el('ul', {}, ...csvNotes.map((n) => el('li', {}, n)))) : null,
+    p.families.length ? familiesTable(p.families) : null,
+    familiesSummary(p),
+  ];
+}
+
+const selectAll = (e: Event) => (e.target as HTMLInputElement).select();
+const clearError = (e: Event) => (e.target as HTMLInputElement).setCustomValidity('');
+const leaveOnEnter = (e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); };
+
+function familiesTable(list: Family[]) {
+  /** Entrée descend d'une ligne dans la même colonne, comme dans un tableur. */
+  const down = (column: string, i: number) => (e: KeyboardEvent) => {
+    if (e.key !== 'Enter') return;
+    const next = list[i + 1] && document.getElementById(`${column}-${list[i + 1].id}`);
+    if (next) next.focus();
+    else (e.target as HTMLInputElement).blur();
+  };
+  const choices = (side: string, f: Family) =>
+    el('optgroup', { label: `À ${side} en entrant` }, ...UNIVERSES.filter((u) => u.side === side).map((u) => el('option', { value: u.id, selected: u.id === f.universe }, u.label)));
+  return el('table', { className: 'families' },
+    el('thead', {}, el('tr', {}, ...['Famille', 'Univers', 'Éléments', 'Palettes', ''].map((t) => el('th', { scope: 'col' }, t)))),
+    el('tbody', {}, ...list.map((f, i) => el('tr', {},
+      el('td', {}, el('input', { type: 'text', id: `nom-${f.id}`, maxLength: 60, ariaLabel: `Nom de la famille ${i + 1}`, defaultValue: f.name, onfocus: selectAll, onkeydown: down('nom', i), onchange: (e: Event) => {
+        const input = e.target as HTMLInputElement;
+        typeFamily(f.id, { name: input.value });
+        // Un nom vidé reprend sa valeur d'avant.
+        input.value = project!.families.find((g) => g.id === f.id)!.name;
+      } })),
+      el('td', {}, el('select', { id: `univers-${f.id}`, ariaLabel: `Univers de la famille ${i + 1}`, onchange: (e: Event) => typeFamily(f.id, { universe: (e.target as HTMLSelectElement).value as Universe | '' }) },
+        el('option', { value: '', selected: !f.universe }, 'À choisir'), choices('droite', f), choices('gauche', f))),
+      el('td', {}, el('input', { type: 'text', id: `elements-${f.id}`, size: 5, inputMode: 'numeric', placeholder: '?', ariaLabel: `Éléments de la famille ${i + 1}`, defaultValue: String(f.elements ?? ''), onfocus: selectAll, onkeydown: down('elements', i), oninput: clearError, onchange: (e: Event) => {
+        const input = e.target as HTMLInputElement;
+        const elements = readCount(input.value);
+        if (elements === undefined) {
+          input.setCustomValidity('Écris un nombre entier d’éléments');
+          input.reportValidity();
+          input.value = String(project!.families.find((g) => g.id === f.id)!.elements ?? '');
+        } else typeFamily(f.id, { elements });
+      } })),
+      el('td', {}, el('input', { type: 'checkbox', id: `palettes-${f.id}`, ariaLabel: `Famille ${i + 1} sur palettes, en 80 cm`, checked: f.pallet, onchange: (e: Event) => typeFamily(f.id, { pallet: (e.target as HTMLInputElement).checked }) })),
+      el('td', {}, el('button', { ariaLabel: `Retirer la famille ${i + 1}`, title: 'Retirer', onclick: () => change(removeFamily(project!, f.id)) }, '×')),
+    ))),
+  );
+}
+
+/** Ce que demandent les familles, face à ce qui est posé sur le plan. */
+function familiesSummary(p: Project) {
+  const box = el('div', { id: 'bilan', className: p.families.length ? 'card' : '' });
+  if (!p.families.length) return box;
+  const n = needs(p.families);
+  box.append(
+    el('h3', {}, 'Total'),
+    el('p', {}, el('b', {}, `${count(n.total, 'élément demandé', 'éléments demandés')}`), n.pallets ? `, dont ${n.pallets} sur palettes (80 cm)` : '', '.'),
+    el('p', { className: 'soft' }, `${n.byUniverse.map((u) => `${u.label} ${u.elements}`).join(', ')}.`),
+    el('p', { className: 'soft' }, 'Gondoles murales comprises, têtes de gondole exclues.'),
+  );
+  if (n.empty) box.append(el('p', { className: 'notice' }, `${count(n.empty, 'famille')} sans nombre d’éléments.`));
+  const now = planted(p) ? planting(p) : null;
+  const sums = now?.zones.map((z) => tally(z.planted.layout)) ?? [];
+  const put = sums.reduce((a, t) => a + t.elements, 0) + (now?.walls.length ?? 0);
+  if (!put) box.append(el('p', { className: 'soft' }, 'Aucune gondole n’est encore posée sur le plan : la comparaison viendra avec l’étape 4.'));
+  else {
+    const gap = put - n.total;
+    box.append(el('p', { className: gap < 0 ? 'notice red' : 'notice ok' }, `${count(put, 'élément posé', 'éléments posés')} sur le plan : ${gap < 0 ? `il en manque ${-gap}` : gap ? `il en reste ${gap} de libre${gap > 1 ? 's' : ''}` : 'le compte est bon'}.`));
+    const pallets = sums.reduce((a, t) => a + t.pallets, 0);
+    if (pallets < n.pallets) box.append(el('p', { className: 'notice' }, `Palettes : ${count(pallets, 'élément')} en 80 cm sur le plan pour ${n.pallets} demandés. Coche des faces en palettes dans les zones, à l’étape 4.`));
+  }
+  return box;
+}
+
 const HINTS: Record<Tool, string> = {
   choisir: '',
   mesurer: 'Clique sur les deux bouts de la cote. Échap pour arrêter.',
@@ -822,7 +977,9 @@ window.addEventListener('dragleave', () => root.querySelector('.welcome')?.class
 window.addEventListener('drop', (e) => {
   e.preventDefault();
   const f = e.dataTransfer?.files[0];
-  if (f && !busy) void open(f);
+  if (!f || busy) return;
+  if (project && /\.(csv|txt)$/i.test(f.name)) void importFamilies(f);
+  else void open(f);
 });
 window.addEventListener('beforeunload', (e) => {
   if (dirty) e.preventDefault();
