@@ -20,10 +20,14 @@ export const SHOWN: ReadonlySet<Role> = new Set<Role>(['mur', 'poteau', 'issue',
 const plain = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_\-.$]+/g, ' ');
 
+/** Ce qui est au plafond, au sol ou dans les murs : jamais du mobilier, même quand les dimensions y ressemblent. */
+const TECHNICAL =
+  /elec|prise|courant|reseau|\beau|\be[pufv]t?\b|gaz|\baep\b|ventil|plomb|siphon|hotte|cfa|telecom|topograph|vegetation|vehicule|parking|voirie|vrd|personnage|exutoire|lanterneau|plafond|couverture|fondation|longrine|massif|dallage|boulon|maillage|aerien|fantome|cache|charpente|carrelage/;
+
 /** L'ordre compte : « COTATION_GONDOLE » est une cotation, « EXISTANT LOT GO » un mur. */
 const BY_NAME: [Role, RegExp][] = [
-  ['masque', /cotat|\bcotes?\b|\bdim|texte|\btext\b|legende|cartouche|niveau|repere|hachur|remplissage|nom ?locaux|noms locaux|surface|defpoints|trames? (?:plot|sol)/],
-  ['masque', /elec|prise|courant|reseau|\beau|\be[pufv]t?\b|gaz|\baep\b|ventil|plomb|siphon|hotte|cfa|telecom|topograph|vegetation|vehicule|parking|voirie|vrd|personnage|exutoire|lanterneau|plafond|couverture|fondation|longrine|massif|dallage|boulon|maillage|aerien|trace|fantome|cache|charpente|carrelage/],
+  ['masque', /cotat|\bcotes?\b|\bdim|texte|\btext\b|legende|cartouche|niveau|repere|hachur|remplissage|nom ?locaux|noms locaux|surface|defpoints|trames? (?:plot|sol)|\btraces?\b/],
+  ['masque', TECHNICAL],
   ['issue', /issue|evacuation|degagement|sortie/],
   ['poteau', /poteau|pilier|column|pillar|stutz/],
   ['axe', /\baxes?\b|trame|\bfiles?\b|\bgrid\b/],
@@ -59,8 +63,14 @@ export function guessRoles(s: Scene, metresPerUnit: number): Role[] {
     });
   }
   return roles.map((r, i) => {
-    if (r === 'poteau' || r === 'issue' || r === 'axe') return r;
+    if (r === 'poteau' || r === 'issue' || r === 'axe' || (r === 'masque' && TECHNICAL.test(plain(s.layers[i].name)))) return r;
     const best = Math.max(...MODULES.map((_, k) => hits[i * MODULES.length + k]));
     return best >= 300 ? 'gondole' : r;
   });
 }
+
+/**
+ * Calques de cotes ou de tracés divers où du mobilier est aussi dessiné : l'agenceur y pose
+ * souvent ses meubles froids, en gris ou en noir, à côté des cotes en couleur.
+ */
+export const holdsFurniture = (name: string): boolean => /cotat|\bcotes?\b|\btraces?\b/.test(plain(name)) && !TECHNICAL.test(plain(name));

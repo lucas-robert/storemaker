@@ -1,4 +1,4 @@
-import { centre, depthFrom, dist, groupRects, type Pt, type Rect } from '../geometry.ts';
+import { centre, depthFrom, dist, groupRects, turn, type Pt, type Rect } from '../geometry.ts';
 import { NONE, pathCount, type Scene } from '../scene.ts';
 import type { Role } from '../roles.ts';
 
@@ -21,8 +21,6 @@ const MIN = 0.08, MAX = 1.1;
 interface Shape extends Rect {
   path: number;
 }
-
-const turn = (p: Pt, a: number): Pt => ({ x: p.x * Math.cos(a) + p.y * Math.sin(a), y: -p.x * Math.sin(a) + p.y * Math.cos(a) });
 
 /**
  * Les poteaux sont toujours alignés en file. On s'en sert trois fois : pour écarter
@@ -62,8 +60,8 @@ export function findColumns(s: Scene, roles: Role[], metresPerUnit: number, zone
   const held = found.filter(beside).map(at);
   const marks = axisMarks(axes, angle, u);
   // Une file compte si elle porte un poteau de la surface de vente, et un second indice : autre poteau ou axe tracé.
-  const filesU = files([...found.map((r) => at(r).x), ...marks.u], tol).filter((v) => held.some((p) => Math.abs(p.x - v) <= tol));
-  const filesV = files([...found.map((r) => at(r).y), ...marks.v], tol).filter((v) => held.some((p) => Math.abs(p.y - v) <= tol));
+  const filesU = clusters([...found.map((r) => at(r).x), ...marks.u], tol).filter((v) => held.some((p) => Math.abs(p.x - v) <= tol));
+  const filesV = clusters([...found.map((r) => at(r).y), ...marks.v], tol).filter((v) => held.some((p) => Math.abs(p.y - v) <= tol));
   const on = (f: number[], x: number) => f.some((v) => Math.abs(v - x) <= tol);
 
   const columns: Column[] = found.map((r) => {
@@ -148,7 +146,7 @@ function axisMarks(axes: Rect[], angle: number, u: number): { u: number[]; v: nu
 }
 
 /** Alignements appuyés sur au moins deux indices. */
-function files(values: number[], tol: number): number[] {
+export function clusters(values: number[], tol: number): number[] {
   const v = [...values].sort((a, b) => a - b);
   const out: number[] = [];
   for (let i = 0; i < v.length; ) {

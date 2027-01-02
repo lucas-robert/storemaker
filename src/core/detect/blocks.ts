@@ -1,3 +1,4 @@
+import type { Rect } from '../geometry.ts';
 import { Grid, invert, type Component } from '../raster.ts';
 import { visibleLines } from '../visible.ts';
 import { NONE, pathCount, type Scene } from '../scene.ts';
@@ -12,20 +13,28 @@ export interface Block extends Component {
 
 /** Plus grande case fermée prise pour l'intérieur d'un meuble, en m². */
 const MAX_CELL = 4.5;
+/** Un module de meuble froid ou un plateau peut être plus grand, s'il est bien rectangulaire. */
+const MAX_PLATE = 14;
+const MAX_PLATE_WIDTH = 2.7;
+
+/** Traits visibles du plan sans les couleurs d'annotation, sur une grille de 10 cm limitée au cadre utile. */
+export function furnitureLines(s: Scene, metresPerUnit: number, frame: Rect, keep: (path: number) => boolean | number): Grid {
+  const notes = annotationColors(s);
+  return visibleLines(s, new Grid(Math.max(0, frame.x0), Math.max(0, frame.y0), Math.min(s.width, frame.x1), Math.min(s.height, frame.y1), 0.1 / metresPerUnit), (i) => (notes.has(s.stroke[i]) ? 0 : keep(i)));
+}
 
 /**
  * Meubles vus du dessus : un meuble est une forme fermée remplie de petites cases,
  * alors qu'une cote ou un axe n'est qu'un trait. On remplit donc les petites cases
  * fermées, puis on efface tout ce qui n'a que l'épaisseur d'un trait.
  */
-export function findBlocks(s: Scene, metresPerUnit: number, keep: (path: number) => boolean, separate = true): { blocks: Block[]; grid: Grid } {
-  const cell = 0.1 / metresPerUnit;
-  const notes = annotationColors(s);
-  const lines = visibleLines(s, new Grid(0, 0, s.width, s.height, cell), (i) => keep(i) && !notes.has(s.stroke[i]));
+export function findBlocks(lines: Grid, metresPerUnit: number, separate = true): { blocks: Block[]; grid: Grid } {
   const solid = lines.blank();
   solid.data.set(lines.data);
   for (const c of invert(lines).components()) {
-    if (c.cells.length * 0.01 < MAX_CELL) for (const p of c.cells) solid.data[p] = 1;
+    const area = c.cells.length * 0.01;
+    const w = (c.x1 - c.x0) * metresPerUnit, h = (c.y1 - c.y0) * metresPerUnit;
+    if (area < MAX_CELL || (area < MAX_PLATE && Math.min(w, h) < MAX_PLATE_WIDTH && area > 0.95 * w * h)) for (const p of c.cells) solid.data[p] = 1;
   }
   const grid = solid.erode(1).dilate(1);
   const blocks = grid
@@ -41,15 +50,19 @@ export function findBlocks(s: Scene, metresPerUnit: number, keep: (path: number)
   return { blocks, grid };
 }
 
+const spread = (c: number) => {
+  const p = [c >> 16, (c >> 8) & 255, c & 255];
+  return Math.max(...p) - Math.min(...p);
+};
+
+/** Noir ou gris : la couleur des meubles sur un calque partagé avec des cotes. */
+export const neutral = (c: number): boolean => c !== NONE && spread(c) < 40;
+
 /** Couleurs vives dans lesquelles les textes sont écrits : les cotes les partagent, pas les meubles. */
 export function annotationColors(s: Scene): Set<number> {
   const n = new Map<number, number>();
   for (const t of s.texts) n.set(t.color, (n.get(t.color) ?? 0) + 1);
-  const vivid = (c: number) => {
-    const p = [c >> 16, (c >> 8) & 255, c & 255];
-    return Math.max(...p) - Math.min(...p) > 60;
-  };
-  return new Set([...n].filter(([c, k]) => vivid(c) && k > 0.1 * s.texts.length).map(([c]) => c));
+  return new Set([...n].filter(([c, k]) => spread(c) > 60 && k > 0.1 * s.texts.length).map(([c]) => c));
 }
 
 /** Des meubles reliés par un bout de trait forment un seul bloc : on l'amincit jusqu'à les séparer. */

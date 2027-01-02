@@ -6,6 +6,7 @@ import { centre, type Pt, type Rect } from '../src/core/geometry.ts';
 import type { Project } from '../src/core/project.ts';
 import { dominantAngle, openPlan, readPlan } from '../src/core/readPlan.ts';
 import { roleByName } from '../src/core/roles.ts';
+import { postFiles, snapToFiles } from '../src/core/snap.ts';
 import { M, MISSING, OX, OY, SCALE, shop } from './plan.ts';
 
 const metres = (r: Rect): Pt => ({ x: (centre(r).x - OX) / M, y: (centre(r).y - OY) / M });
@@ -87,6 +88,16 @@ describe('lecture du plan', () => {
     expect(fixed.filter((i) => i.doubt).map((i) => Math.round(metres(i).x))).toEqual([5]);
   });
 
+  it('trouve le froid dessiné sur un calque de cotes, d’un seul tenant, sans les lanterneaux', () => {
+    const q = openPlan(shop({ fresh: true }), 'essai');
+    const found = kind(q, 'fixe').filter((i) => i.doubt).map((i) => [i.name, ...[i.x0 - OX, i.y0 - OY, i.x1 - OX, i.y1 - OY].map((v) => Math.round(v / M))]);
+    expect(found).toHaveLength(4);
+    expect(found).toContainEqual(['', 4, 3, 6, 11]);
+    expect(found).toContainEqual(['', 12, 22, 20, 24]);
+    expect(found).toContainEqual(['Saucissons', 22, 24, 28, 25]);
+    expect(found).toContainEqual(['Ilot chaud', 25, 11, 33, 19]);
+  });
+
   it('une nouvelle lecture respecte ce qui a été tranché', () => {
     const scene = shop();
     const first = openPlan(scene, 'essai');
@@ -97,6 +108,25 @@ describe('lecture du plan', () => {
     const kept = { ...first, items: first.items.map((i) => (i === doubt ? { ...i, doubt: '', touched: true } : i)) };
     expect(readPlan(scene, kept).items.filter((i) => i.doubt && i.kind === 'poteau')).toHaveLength(0);
     expect(new Set(readPlan(scene, kept).items.map((i) => i.id)).size).toBe(readPlan(scene, kept).items.length);
+  });
+});
+
+describe('aimant des files', () => {
+  const post = (x: number, y: number) => ({ x0: x - 0.1, y0: y - 0.1, x1: x + 0.1, y1: y + 0.1 });
+  const files = postFiles([post(0, 0), post(10, 0.1), post(20, 0), post(0, 8), post(3, 5)], 0, 1);
+  it('ne retient que les files portées par deux poteaux', () => {
+    expect(files.u).toEqual([0]);
+    expect(files.v).toEqual([0]);
+  });
+  it('ramène au croisement, sur une seule file, ou laisse libre', () => {
+    expect(snapToFiles(files, { x: 0.3, y: -0.4 }, 0.5).at).toEqual({ x: 0, y: 0 });
+    expect(snapToFiles(files, { x: 6, y: 0.4 }, 0.5)).toMatchObject({ at: { x: 6, y: 0 }, u: null, v: 0 });
+    expect(snapToFiles(files, { x: 6, y: 3 }, 0.5).at).toEqual({ x: 6, y: 3 });
+  });
+  it('suit un bâtiment tourné', () => {
+    const a = 0.3, along = (d: number) => post(d * Math.cos(a), d * Math.sin(a));
+    const { at } = snapToFiles(postFiles([along(0), along(10)], a, 1), { x: 5 * Math.cos(a) + 0.1, y: 5 * Math.sin(a) - 0.2 }, 0.5);
+    expect(at.y / at.x).toBeCloseTo(Math.tan(a), 6);
   });
 });
 

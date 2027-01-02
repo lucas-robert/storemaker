@@ -1,8 +1,10 @@
-import { centre, dist, nearestOnSegment, type Pt, type Rect } from '../core/geometry.ts';
+import { centre, dist, nearestOnSegment, turn, type Pt, type Rect } from '../core/geometry.ts';
 import { attract } from '../core/layout/attract.ts';
 import type { WallPiece } from '../core/layout/walls.ts';
 import type { Planted, Zone } from '../core/layout/zones.ts';
 import type { Item, Project } from '../core/project.ts';
+import { dominantAngle } from '../core/readPlan.ts';
+import { postFiles, snapToFiles, type PostFiles } from '../core/snap.ts';
 import type { View } from './messages.ts';
 
 export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'fixe' | 'mur' | 'contour' | 'zone' | 'allee';
@@ -29,18 +31,31 @@ export interface ViewEvents {
   create(kind: 'poteau' | 'issue' | 'fixe' | 'mur' | 'zone' | 'allee', r: Rect): void;
   outline(p: Pt[]): void;
   measured(a: Pt, b: Pt): void;
+  /** Le tracé en cours ou le point choisi a changé : les boutons du contour sont à revoir. */
+  traced(): void;
 }
 
 const COLORS = { poteau: '#1d47c4', issue: '#14683f', fixe: '#7a4b00', mur: '#16202c' } as const;
 const RED = '#c8141b';
 const GRIP = 7;
+/** Portée de l'aimant des files de poteaux, en pixels. */
+const MAGNET = 14;
+
+/** Rang du point le plus proche, s'il est à portée. */
+function nearestTo(points: Pt[], s: Pt, reach: number): number | null {
+  let best: number | null = null;
+  points.forEach((q, i) => {
+    if (dist(q, s) < reach && (best === null || dist(q, s) < dist(points[best], s))) best = i;
+  });
+  return best;
+}
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; view: View; moved: boolean }
   | { kind: 'move'; id: string; from: Pt; start: Rect; now: Rect }
   | { kind: 'grip'; id: string; fixed: Pt; now: Rect }
   | { kind: 'new'; from: Pt; now: Rect }
-  | { kind: 'vertex'; index: number; points: Pt[] };
+  | { kind: 'vertex'; index: number; points: Pt[]; from: Pt; moved: boolean; added: boolean };
 
 /** Le plan à l'écran : le fond vient du moteur, les éléments reconnus sont posés dessus. */
 export class PlanView {
@@ -61,6 +76,10 @@ export class PlanView {
   private tool: Tool = 'choisir';
   private drag: Drag | null = null;
   private points: Pt[] = [];
+  /** Point du contour choisi, dans le tracé en cours ou dans le contour existant. */
+  private vertex: number | null = null;
+  private files: PostFiles | null = null;
+  private free = false;
   private cursor: Pt | null = null;
   private timer = 0;
   private drawing = 0;
@@ -75,6 +94,7 @@ export class PlanView {
     this.over.addEventListener('pointerdown', (e) => this.down(e));
     this.over.addEventListener('pointermove', (e) => this.move(e));
     this.over.addEventListener('pointerup', () => this.up());
+    this.over.addEventListener('pointerleave', () => this.drag || ((this.cursor = null), this.paint()));
     this.over.addEventListener('pointercancel', () => ((this.drag = null), this.paint()));
     this.over.addEventListener('dblclick', (e) => this.double(e));
     this.over.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
@@ -89,6 +109,10 @@ export class PlanView {
     this.planting = planting;
     this.caught = null;
     if (tool !== this.tool) this.points = [];
+    if (tool !== this.tool || selected !== this.selected || (tool === 'choisir' && project.outline.length !== this.project?.outline.length)) this.vertex = null;
+    if (project.items !== this.project?.items || project.outline !== this.project?.outline || project.scale !== this.project.scale) {
+      this.files = postFiles(project.items.filter((i) => i.kind === 'poteau'), dominantAngle(project.outline), project.scale);
+    }
     this.project = project;
     this.selected = selected;
     this.tool = tool;
@@ -154,8 +178,32 @@ export class PlanView {
     this.paint();
   }
 
+  /** Ce que les boutons du contour peuvent faire en ce moment. */
+  get trace() {
+    return { points: this.points.length, chosen: this.vertex !== null };
+  }
+
+  /** Retire le point choisi ou, pendant le tracé, le dernier posé. Faux s'il n'y a rien à retirer. */
+  removePoint(): boolean {
+    if (this.tool === 'contour') {
+      if (!this.points.length) return false;
+      const gone = this.vertex ?? this.points.length - 1;
+      this.points = this.points.filter((_, i) => i !== gone);
+      this.vertex = null;
+      this.on.traced();
+      return true;
+    }
+    const o = this.project?.outline ?? [];
+    if (!this.editsOutline() || this.vertex === null || o.length <= 3) return false;
+    const gone = this.vertex;
+    this.vertex = null;
+    this.on.outline(o.filter((_, i) => i !== gone));
+    return true;
+  }
+
   cancel() {
     this.points = [];
+    this.vertex = null;
     this.drag = null;
     this.paint();
   }
@@ -229,6 +277,37 @@ export class PlanView {
   ];
 
   private draws = () => this.tool === 'zone' || this.tool === 'allee';
+
+  /** Sommets modifiables en ce moment : ceux du tracé en cours, ou ceux du contour choisi. */
+  private ring(): Pt[] | null {
+    if (this.drag?.kind === 'vertex') return this.drag.points;
+    return this.tool === 'contour' ? this.points : this.editsOutline() ? this.project!.outline : null;
+  }
+
+  /** Un « + » au milieu de chaque côté assez long pour le montrer : il ajoute un point. */
+  private middles(ring: Pt[]): { after: number; at: Pt }[] {
+    const sides = this.tool === 'contour' ? ring.slice(0, -1) : ring;
+    return sides.flatMap((a, after) => {
+      const b = ring[(after + 1) % ring.length];
+      return dist(a, b) * this.view.k > 44 ? [{ after, at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }] : [];
+    });
+  }
+
+  /** Prend le sommet ou le « + » qui se trouve sous le pointeur. */
+  private grab(s: Pt, p: Pt): Drag | null {
+    const ring = this.ring();
+    if (!ring) return null;
+    const points = ring.map((q) => ({ ...q }));
+    const index = nearestTo(points.map(this.toScreen), s, GRIP + 4);
+    // Revenir sur le premier point ferme le tracé : up() s'en charge si on ne l'a pas déplacé.
+    if (index !== null) return { kind: 'vertex', index, points, from: s, moved: false, added: false };
+    const middles = this.middles(ring);
+    const k = nearestTo(middles.map((m) => this.toScreen(m.at)), s, GRIP + 4);
+    if (k === null) return null;
+    points.splice(middles[k].after + 1, 0, p);
+    return { kind: 'vertex', index: middles[k].after + 1, points, from: s, moved: false, added: true };
+  }
+
   private editsOutline = () => this.tool === 'choisir' && this.selected === 'contour';
 
   private down(e: PointerEvent) {
@@ -243,7 +322,8 @@ export class PlanView {
     }
     if (this.tool === 'mesurer' || this.tool === 'contour') {
       // Un clic pose un point, un glissement déplace le plan : on le saura au relâchement.
-      this.drag = pan;
+      this.drag = (this.tool === 'contour' && this.grab(s, p)) || pan;
+      this.paint();
       return;
     }
     if (this.tool !== 'choisir') {
@@ -251,12 +331,11 @@ export class PlanView {
       this.drag = { kind: 'new', from: q, now: { x0: q.x, y0: q.y, x1: q.x, y1: q.y } };
       return;
     }
-    if (this.editsOutline()) {
-      const index = this.project.outline.findIndex((q) => dist(this.toScreen(q), s) < GRIP + 4);
-      if (index >= 0) {
-        this.drag = { kind: 'vertex', index, points: this.project.outline.map((q) => ({ ...q })) };
-        return;
-      }
+    const held = this.grab(s, p);
+    if (held) {
+      this.drag = held;
+      this.paint();
+      return;
     }
     const current = this.boxes().find((i) => i.id === this.selected);
     if (current && !current.id.startsWith('m')) {
@@ -277,14 +356,15 @@ export class PlanView {
   private move(e: PointerEvent) {
     const s = this.at(e), p = this.toPage(s);
     this.cursor = p;
+    this.free = e.altKey;
     const d = this.drag;
     if (!d) {
       if (this.draws()) {
         this.magnet(p, e, null);
         this.paint();
       }
-      if (this.tool === 'choisir') this.over.style.cursor = this.hit(s) ? 'pointer' : 'grab';
-      if (this.points.length) this.paint();
+      if (this.tool === 'choisir') this.over.style.cursor = this.hit(s) || this.grab(s, p) ? 'pointer' : 'grab';
+      if (this.points.length || this.tool === 'poteau') this.paint();
       return;
     }
     if (d.kind === 'pan') {
@@ -294,16 +374,35 @@ export class PlanView {
       this.later();
     } else if (d.kind === 'move') {
       const dx = p.x - d.from.x, dy = p.y - d.from.y;
-      d.now = { x0: d.start.x0 + dx, y0: d.start.y0 + dy, x1: d.start.x1 + dx, y1: d.start.y1 + dy };
+      d.now = this.onFiles({ x0: d.start.x0 + dx, y0: d.start.y0 + dy, x1: d.start.x1 + dx, y1: d.start.y1 + dy }, d.id);
     } else if (d.kind === 'grip') {
       const q = this.planting ? this.magnet(p, e, d.id) : p;
       d.now = { x0: d.fixed.x, y0: d.fixed.y, x1: q.x, y1: q.y };
     } else if (d.kind === 'new') {
       const q = this.draws() ? this.magnet(p, e, null) : p;
       d.now = { x0: d.from.x, y0: d.from.y, x1: q.x, y1: q.y };
+    } else {
+      if (!d.moved && dist(s, d.from) < 4) return;
+      d.moved = true;
+      d.points[d.index] = this.square(d.points, d.index, p);
     }
-    else d.points[d.index] = this.square(d.points, d.index, p);
     this.paint();
+  }
+
+  /** Poteau ramené sur les files voisines ; la touche Alt le laisse libre. */
+  private onFiles(r: Rect, id?: string): Rect {
+    const files = this.postGuides(id);
+    if (!files || this.free) return r;
+    const c = centre(r), { at } = snapToFiles(files, c, MAGNET / this.view.k);
+    return { x0: r.x0 + at.x - c.x, y0: r.y0 + at.y - c.y, x1: r.x1 + at.x - c.x, y1: r.y1 + at.y - c.y };
+  }
+
+  /** Files à suivre pendant qu'on pose un poteau, ou qu'on en déplace un : il ne se guide pas sur lui-même. */
+  private postGuides(id?: string): PostFiles | null {
+    if (!id) return this.tool === 'poteau' ? this.files : null;
+    const posts = this.project!.items.filter((i) => i.kind === 'poteau');
+    if (!posts.some((i) => i.id === id)) return null;
+    return postFiles(posts.filter((i) => i.id !== id), this.files!.angle, this.project!.scale);
   }
 
   /** Aligne un sommet sur ses voisins quand il en est tout près : les murs sont presque toujours droits. */
@@ -332,9 +431,25 @@ export class PlanView {
     } else if (d.kind === 'move') {
       if (d.now !== d.start) this.on.place(d.id, d.now);
     } else if (d.kind === 'grip') this.on.place(d.id, d.now);
-    else if (d.kind === 'vertex') this.on.outline(d.points);
+    else if (d.kind === 'vertex') this.drop(d);
     else this.create(d.now);
     this.paint();
+  }
+
+  private drop(d: Drag & { kind: 'vertex' }) {
+    const tracing = this.tool === 'contour';
+    if (tracing && d.index === 0 && !d.moved && d.points.length >= 3) return this.closeOutline();
+    this.vertex = d.index;
+    if (tracing) {
+      this.points = d.points;
+      this.on.traced();
+    } else if (d.moved || d.added) {
+      const kept = this.vertex;
+      this.on.outline(d.points);
+      // Le point reste choisi, pour pouvoir le retirer aussitôt.
+      this.vertex = kept;
+      this.on.traced();
+    } else this.on.traced();
   }
 
   private create(r: Rect) {
@@ -350,6 +465,7 @@ export class PlanView {
       const h = kind === 'issue' ? 0.9 * u : model ? model.y1 - model.y0 : 0.3 * u;
       r = { x0: r.x0 - w / 2, y0: r.y0 - h / 2, x1: r.x0 + w / 2, y1: r.y0 + h / 2 };
     }
+    if (kind === 'poteau') r = this.onFiles(r);
     this.on.create(kind, r);
   }
 
@@ -362,15 +478,18 @@ export class PlanView {
 
   private corner(s: Pt) {
     const p = this.toPage(s);
-    if (this.points.length >= 3 && dist(this.toScreen(this.points[0]), s) < 12) return this.closeOutline();
     this.points = [...this.points, this.points.length ? this.square([...this.points.slice(-1), p, this.points[0]], 1, p) : p];
-    this.paint();
+    this.vertex = null;
+    this.on.traced();
   }
 
-  private closeOutline() {
+  /** Ferme le tracé en cours. */
+  closeOutline() {
     const p = this.points.filter((q, i, l) => !i || dist(q, l[i - 1]) * this.view.k > 3);
+    if (p.length < 3) return;
     this.points = [];
-    if (p.length >= 3) this.on.outline(p);
+    this.vertex = null;
+    this.on.outline(p);
   }
 
   private nearOutline(s: Pt): number | null {
@@ -385,14 +504,16 @@ export class PlanView {
   /** Double-clic : ferme le contour en cours, ou ajoute et retire un sommet. */
   private double(e: MouseEvent) {
     const s = this.at(e);
-    if (this.tool === 'contour') return this.closeOutline();
+    if (this.tool === 'contour') {
+      // Le premier clic a posé ou repris le dernier point ; ailleurs, on est en train de retoucher.
+      const last = this.points[this.points.length - 1];
+      if (last && dist(this.toScreen(last), s) < GRIP + 8) this.closeOutline();
+      return;
+    }
     if (!this.editsOutline()) return;
     const o = this.project!.outline;
     const index = o.findIndex((q) => dist(this.toScreen(q), s) < GRIP + 4);
-    if (index >= 0) {
-      if (o.length > 3) this.on.outline(o.filter((_, i) => i !== index));
-      return;
-    }
+    if (index >= 0) return;
     const edge = this.nearOutline(s);
     if (edge !== null) this.on.outline([...o.slice(0, edge + 1), this.toPage(s), ...o.slice(edge + 1)]);
   }
@@ -456,11 +577,33 @@ export class PlanView {
     c.setLineDash(p.outlineOk ? [] : [10, 5]);
     c.stroke();
     c.setLineDash([]);
-    if (this.editsOutline()) for (const q of pts) this.grip(c, this.toScreen(q));
+    if (this.editsOutline()) this.paintRing(c, pts);
   }
 
-  private grip(c: CanvasRenderingContext2D, s: Pt) {
-    c.fillStyle = '#fff';
+  private paintRing(c: CanvasRenderingContext2D, pts: Pt[]) {
+    if (this.drag?.kind !== 'vertex')
+      for (const m of this.middles(pts)) {
+        const s = this.toScreen(m.at);
+        c.beginPath();
+        c.arc(s.x, s.y, 7, 0, 7);
+        c.fillStyle = '#fff';
+        c.strokeStyle = '#1d47c4';
+        c.lineWidth = 1.5;
+        c.fill();
+        c.stroke();
+        c.beginPath();
+        c.moveTo(s.x - 3.5, s.y);
+        c.lineTo(s.x + 3.5, s.y);
+        c.moveTo(s.x, s.y - 3.5);
+        c.lineTo(s.x, s.y + 3.5);
+        c.stroke();
+      }
+    const on = this.drag?.kind === 'vertex' ? this.drag.index : this.vertex;
+    pts.forEach((q, i) => this.grip(c, this.toScreen(q), i === on));
+  }
+
+  private grip(c: CanvasRenderingContext2D, s: Pt, on = false) {
+    c.fillStyle = on ? '#1d47c4' : '#fff';
     c.strokeStyle = '#16202c';
     c.lineWidth = 1.5;
     c.fillRect(s.x - GRIP / 2, s.y - GRIP / 2, GRIP, GRIP);
@@ -496,7 +639,7 @@ export class PlanView {
         c.lineWidth = 2.5;
         c.stroke();
       }
-      if (item.name && (on || Math.max(w, h) > 90)) this.tag(c, item.name, x + 4, y + 10, color);
+      if (item.name && (on || w > c.measureText(item.name).width)) this.tag(c, item.name, x + 4, y + 10, color);
     }
     if (on && item.kind !== 'issue') for (const q of this.corners(r0)) this.grip(c, this.toScreen(q));
     if (on && item.kind === 'issue') {
@@ -585,7 +728,41 @@ export class PlanView {
     c.fillText(text, x, y);
   }
 
+  /** Files de poteaux proposées pendant la pose : en trait fin, et en trait fort celles qui attirent. */
+  private paintFiles(c: CanvasRenderingContext2D, p: Project) {
+    const d = this.drag;
+    const files = d?.kind === 'move' ? this.postGuides(d.id) : this.postGuides();
+    if (!files) return;
+    const at = d?.kind === 'move' ? centre(d.now) : d?.kind === 'new' ? centre(d.now) : this.cursor;
+    const held = at && !this.free ? snapToFiles(files, at, MAGNET / this.view.k) : null;
+    const box = [{ x: 0, y: 0 }, { x: this.base.clientWidth, y: 0 }, { x: 0, y: this.base.clientHeight }, { x: this.base.clientWidth, y: this.base.clientHeight }]
+      .map((s) => turn(this.toPage(s), files.angle));
+    const span = (k: 'x' | 'y') => [Math.min(...box.map((q) => q[k])), Math.max(...box.map((q) => q[k]))];
+    const [x0, x1] = span('x'), [y0, y1] = span('y');
+    const rule = (a: Pt, b: Pt, on: boolean) => {
+      const s = this.toScreen(turn(a, -files.angle)), e = this.toScreen(turn(b, -files.angle));
+      c.beginPath();
+      c.moveTo(s.x, s.y);
+      c.lineTo(e.x, e.y);
+      c.strokeStyle = '#1d47c4';
+      c.globalAlpha = on ? 1 : 0.35;
+      c.lineWidth = on ? 2 : 1;
+      c.setLineDash(on ? [] : [6, 5]);
+      c.stroke();
+    };
+    for (const u of files.u) rule({ x: u, y: y0 }, { x: u, y: y1 }, held?.u === u);
+    for (const v of files.v) rule({ x: x0, y: v }, { x: x1, y: v }, held?.v === v);
+    c.globalAlpha = 1;
+    c.setLineDash([]);
+    if (held && !d) {
+      const s = this.toScreen(held.at), r = Math.max(5, (0.15 / p.scale) * this.view.k);
+      c.fillStyle = '#1d47c4';
+      c.fillRect(s.x - r, s.y - r, 2 * r, 2 * r);
+    }
+  }
+
   private paintDraft(c: CanvasRenderingContext2D, p: Project) {
+    this.paintFiles(c, p);
     c.strokeStyle = c.fillStyle = '#1d47c4';
     c.lineWidth = 2;
     if (this.drag?.kind === 'new') {
@@ -595,12 +772,14 @@ export class PlanView {
       const n = this.drag.now;
       this.tag(c, `${m(n.x1 - n.x0)} × ${m(n.y1 - n.y0)} m`, r.x + r.w + 10, r.y + r.h + 12, '#1d47c4');
     }
-    if (!this.points.length) return;
-    const loose = this.cursor && (this.tool === 'contour' || this.points.length === 1);
-    const pts = loose ? [...this.points, this.cursor!] : this.points;
+    const points = this.tool === 'contour' ? this.ring()! : this.points;
+    if (!points.length) return;
+    const loose = this.cursor && !this.drag && (this.tool === 'contour' || this.points.length === 1);
+    const pts = loose ? [...points, this.cursor!] : points;
     this.path(c, pts, false);
     c.stroke();
-    for (const q of this.points) this.grip(c, this.toScreen(q));
+    if (this.tool === 'contour') this.paintRing(c, points);
+    else for (const q of points) this.grip(c, this.toScreen(q));
     if (this.tool === 'mesurer' && pts.length === 2) {
       const a = this.toScreen(pts[0]), b = this.toScreen(pts[1]);
       this.tag(c, `${(dist(pts[0], pts[1]) * p.scale).toFixed(2).replace('.', ',')} m`, (a.x + b.x) / 2 + 8, (a.y + b.y) / 2 - 12, '#1d47c4');
