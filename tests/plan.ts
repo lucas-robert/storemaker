@@ -11,7 +11,7 @@ export const OY = 15 * M;
 
 export const MISSING = { x: 20, y: 20 };
 
-export function shop(opts: { columnLayer?: string; hiddenColumn?: boolean; stray?: boolean; fresh?: boolean } = {}): Scene {
+export function shop(opts: { columnLayer?: string; hiddenColumn?: boolean; stray?: boolean; fresh?: boolean; wall?: boolean } = {}): Scene {
   const b = new SceneBuilder(90 * M, 65 * M);
   const style = (layer: string, stroke = 0x333333) => ({ stroke, fill: NONE, lineWidth: 0.2, layer: b.layerOf(layer), clip: NONE });
   const line = (layer: string, x0: number, y0: number, x1: number, y1: number, stroke?: number) => {
@@ -72,6 +72,33 @@ export function shop(opts: { columnLayer?: string; hiddenColumn?: boolean; stray
     text('TEXTES', 'Ilot chaud', 27, 15.2, 0.4);
     // Lanterneaux du toit, au-dessus des rayons.
     for (let i = 0; i < 90; i++) rect('LANTERNEAUX', 10 + (i % 3) * 8, 7, 11 + (i % 3) * 8, 8);
+  }
+
+  if (opts.wall) {
+    const closed = (x0: number, y0: number, x1: number, y1: number) => {
+      b.move(OX + x0 * M, OY + y0 * M);
+      b.line(OX + x1 * M, OY + y0 * M);
+      b.line(OX + x1 * M, OY + y1 * M);
+      b.line(OX + x0 * M, OY + y1 * M);
+      b.close();
+      b.end(style('DIVERS'));
+    };
+    // Meuble froid mural : trois caissons, et deux portes ouvertes dos à dos tous les 1,25 m.
+    for (let i = 0; i < 3; i++) closed(20.2 + i * 2.5, 0.1, 22.7 + i * 2.5, 1);
+    for (let i = 0; i < 6; i++) for (const d of [-0.04, 0.02]) closed(20.8 + i * 1.25 + d, 1.02, 20.82 + i * 1.25 + d, 1.62);
+    // Étagères à palettes : les mêmes battants, mais pris dans les caissons.
+    for (let i = 0; i < 4; i++) {
+      closed(10 + i * 1.33, 9, 11.33 + i * 1.33, 9.7);
+      closed(10 + i * 1.33, 9.7, 11.33 + i * 1.33, 10.4);
+      closed(10 + i * 1.33, 9.72, 10.02 + i * 1.33, 10.38);
+    }
+    // Meuble en L dessiné d'un simple contour, dans l'angle en bas à droite.
+    line('RAYONS', 38.4, 18, 39.6, 18);
+    line('RAYONS', 38.4, 18, 38.4, 28.4);
+    line('RAYONS', 38.4, 28.4, 29, 28.4);
+    line('RAYONS', 29, 28.4, 29, 29.6);
+    line('RAYONS', 29, 29.6, 39.6, 29.6);
+    line('RAYONS', 39.6, 29.6, 39.6, 18);
   }
 
   text('TEXTES', 'Surface de vente', 16, 14, 1);
