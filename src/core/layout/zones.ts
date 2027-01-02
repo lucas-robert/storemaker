@@ -5,8 +5,10 @@ import { layOut, many, meet, RULES, type Layout, type Notice, type Side } from '
 /** Sens des rangées sur la page. */
 export type Direction = 'horizontal' | 'vertical';
 
-/** Une zone à remplir de gondoles, ou l'allée centrale à laisser libre. */
-export type ZoneKind = 'gondoles' | 'allee';
+/** Une zone à remplir de gondoles, ou une allée à laisser libre : la centrale ou une principale. */
+export type ZoneKind = 'gondoles' | 'allee' | 'principale';
+
+const BASE = { gondoles: 'Zone', allee: 'Allée centrale', principale: 'Allée principale' } as const;
 
 /** Un rectangle tracé sur le plan validé, à remplir de gondoles. Coordonnées en unités de page. */
 export interface Zone extends Rect {
@@ -34,7 +36,7 @@ export interface Planted {
 function freeName(p: Project, kind: ZoneKind): string {
   const taken = new Set(p.zones.map((z) => z.name));
   for (let n = 1; ; n++) {
-    const name = kind === 'allee' ? (n > 1 ? `Allée centrale ${n}` : 'Allée centrale') : `Zone ${n}`;
+    const name = kind === 'gondoles' || n > 1 ? `${BASE[kind]} ${n}` : BASE[kind];
     if (!taken.has(name)) return name;
   }
 }
@@ -55,7 +57,7 @@ export function editZone(p: Project, id: string, v: Partial<Omit<Zone, 'id'>>): 
       if (z.id !== id) return z;
       const next = { ...z, ...v };
       // Un nom donné d'office suit le type ; un nom choisi reste.
-      if (v.kind && v.kind !== z.kind && /^(Zone|Allée centrale)( \d+)?$/.test(z.name)) next.name = freeName(p, v.kind);
+      if (v.kind && v.kind !== z.kind && /^(Zone|Allée centrale|Allée principale)( \d+)?$/.test(z.name)) next.name = freeName(p, v.kind);
       next.name = next.name.trim() || z.name;
       return { ...next, ...ordered(next), aisle: Math.min(RULES.widestTarget, Math.max(RULES.aisle, Math.round(next.aisle))), cross: Math.max(RULES.cross, Math.round(next.cross)) };
     }),
@@ -76,7 +78,7 @@ export function plantAll(p: Project): Map<string, Planted> {
   if (!isValidated(p)) return out;
   const cm = p.scale * 100;
   const placed: Rect[] = [];
-  const aisles = p.zones.filter((z) => z.kind === 'allee');
+  const aisles = p.zones.filter((z) => z.kind !== 'gondoles');
   for (const z of p.zones) {
     const flip = z.direction === 'vertical' && z.kind === 'gondoles';
     const point = (q: Pt): Pt => {
@@ -93,8 +95,8 @@ export function plantAll(p: Project): Map<string, Planted> {
     };
     const size = rect(z);
     const posts = p.items.filter((i) => i.kind === 'poteau').map(rect);
-    if (z.kind === 'allee') {
-      out.set(z.id, { layout: centralAisle(size, posts), toPage });
+    if (z.kind !== 'gondoles') {
+      out.set(z.id, { layout: emptyAisle(z.kind, size, posts), toPage });
       continue;
     }
     const input = {
@@ -120,14 +122,25 @@ export function plantAll(p: Project): Map<string, Planted> {
   return out;
 }
 
-/** L'allée centrale reste vide : on vérifie seulement sa largeur et ses poteaux. */
-function centralAisle(size: Rect, posts: Rect[]): Layout {
+/** Une allée reste vide : on vérifie seulement sa largeur et ses poteaux. */
+function emptyAisle(kind: 'allee' | 'principale', size: Rect, posts: Rect[]): Layout {
   const exposed = posts.filter((q) => meet(q, size));
   const wide = Math.min(size.x1, size.y1);
   const notices: Notice[] = [];
-  if (exposed.length) notices.push({ level: 'rouge', text: `${many(exposed.length, 'poteau se trouve', 'poteaux se trouvent')} dans l’allée centrale. Ajuste ses bords.` });
-  if (Math.abs(wide - RULES.centralAisle) > 5) notices.push({ level: 'orange', text: `Largeur de ${(wide / 100).toFixed(2).replace('.', ',')} m, au lieu des 12 m prévus.` });
-  return { rows: [], pieces: [], aisles: [], crossings: [], dropped: 0, exposed, notices };
+  if (exposed.length) notices.push({ level: 'rouge', text: `${many(exposed.length, 'poteau se trouve', 'poteaux se trouvent')} dans cette allée. Ajuste ses bords.` });
+  if (kind === 'principale' && wide < RULES.cross - 1) notices.push({ level: 'rouge', text: `Largeur de ${(wide / 100).toFixed(2).replace('.', ',')} m : une allée principale fait au moins 2,40 m.` });
+  if (kind === 'allee' && Math.abs(wide - RULES.centralAisle) > 5) notices.push({ level: 'orange', text: `Largeur de ${(wide / 100).toFixed(2).replace('.', ',')} m, au lieu des 12 m prévus.` });
+  return { rows: [], pieces: [], aisles: [], crossings: [], covers: [], exposed, notices };
+}
+
+/** Têtes de gondole par univers : les zones de même nom n'en font qu'un. */
+export function headsByZone(p: Project, all: Map<string, Planted>): { name: string; heads: number }[] {
+  const out = new Map<string, number>();
+  for (const z of p.zones) {
+    const heads = all.get(z.id)?.layout.pieces.filter((q) => q.kind === 'tete').length;
+    if (heads) out.set(z.name, (out.get(z.name) ?? 0) + heads);
+  }
+  return [...out].map(([name, heads]) => ({ name, heads }));
 }
 
 export interface Tally {
@@ -147,7 +160,7 @@ export function tally(l: Layout): Tally {
     elements: e.length,
     heads: l.pieces.length - e.length,
     cut: l.pieces.filter((q) => q.cut).length,
-    dropped: l.dropped,
+    dropped: l.covers.length,
     narrow: e.filter((q) => q.narrow).length,
     pallets: e.filter((q) => q.pallet).length,
   };

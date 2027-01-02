@@ -61,11 +61,12 @@ export function plantWalls(p: Project, walls: Walls | null = p.walls): WallPiece
   const keep: Rect[] = [
     ...astride,
     ...items('issue').map((i) => square(nearestOnPolygon(o, pt({ x: (i.x0 + i.x1) / 2, y: (i.y0 + i.y1) / 2 })), Math.max(90, exitWidth(i.up ?? 1) * 50 + 30))),
+    ...items('entree').map((i) => square(nearestOnPolygon(o, pt({ x: (i.x0 + i.x1) / 2, y: (i.y0 + i.y1) / 2 })), 300)),
     ...walls.keep.flatMap((k) => {
       const at = pt(k), near = nearestOnPolygon(o, at);
       return dist(at, near) < REACH ? [square(near, HALF[k.label])] : [];
     }),
-    ...p.zones.filter((z) => z.kind === 'allee').map(rect),
+    ...p.zones.filter((z) => z.kind !== 'gondoles').map(rect),
   ];
 
   interface Edge { flat: boolean; from: number; to: number; line: number; inward: 1 | -1 }

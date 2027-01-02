@@ -7,7 +7,7 @@ import { dominantAngle } from '../core/readPlan.ts';
 import { postFiles, snapToFiles, type PostFiles } from '../core/snap.ts';
 import type { View } from './messages.ts';
 
-export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'fixe' | 'mur' | 'contour' | 'zone' | 'allee';
+export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'entree' | 'fixe' | 'mur' | 'contour' | 'zone' | 'allee' | 'principale';
 
 /** Ce que montre l'étape d'implantation. */
 export interface Planting {
@@ -28,14 +28,14 @@ export interface ViewEvents {
   snap(at: Pt, reach: number): Promise<Pt | null>;
   select(id: string | null): void;
   place(id: string, r: Rect): void;
-  create(kind: 'poteau' | 'issue' | 'fixe' | 'mur' | 'zone' | 'allee', r: Rect): void;
+  create(kind: Exclude<Tool, 'choisir' | 'mesurer' | 'contour'>, r: Rect): void;
   outline(p: Pt[]): void;
   measured(a: Pt, b: Pt): void;
   /** Le tracé en cours ou le point choisi a changé : les boutons du contour sont à revoir. */
   traced(): void;
 }
 
-const COLORS = { poteau: '#1d47c4', issue: '#14683f', fixe: '#7a4b00', mur: '#16202c' } as const;
+const COLORS = { poteau: '#1d47c4', issue: '#14683f', entree: '#8a1f6a', fixe: '#7a4b00', mur: '#16202c' } as const;
 const RED = '#c8141b';
 const GRIP = 7;
 /** Portée de l'aimant des files de poteaux, en pixels. */
@@ -132,7 +132,7 @@ export class PlanView {
     const rects: Rect[] = [
       ...this.project.items.filter((i) => i.kind === 'fixe' || i.kind === 'mur'),
       ...this.planting.walls,
-      ...this.planting.zones.flatMap(({ zone, planted: { layout, toPage } }) => (zone.id === own ? [] : zone.kind === 'allee' ? [zone] : layout.rows.flatMap((r) => r.runs).map(toPage))),
+      ...this.planting.zones.flatMap(({ zone, planted: { layout, toPage } }) => (zone.id === own ? [] : zone.kind !== 'gondoles' ? [zone] : layout.rows.flatMap((r) => r.runs).map(toPage))),
     ];
     const { at, caught } = attract(p, rects, this.corners0, 10 / this.view.k);
     if (caught) this.caught = at;
@@ -276,7 +276,7 @@ export class PlanView {
     { x: r.x0, y: r.y1 },
   ];
 
-  private draws = () => this.tool === 'zone' || this.tool === 'allee';
+  private draws = () => this.tool === 'zone' || this.tool === 'allee' || this.tool === 'principale';
 
   /** Sommets modifiables en ce moment : ceux du tracé en cours, ou ceux du contour choisi. */
   private ring(): Pt[] | null {
@@ -454,15 +454,16 @@ export class PlanView {
 
   private create(r: Rect) {
     const kind = this.tool;
-    if (kind !== 'poteau' && kind !== 'issue' && kind !== 'fixe' && kind !== 'mur' && kind !== 'zone' && kind !== 'allee') return;
+    if (kind === 'choisir' || kind === 'mesurer' || kind === 'contour') return;
+    const mark = kind === 'issue' || kind === 'entree';
     const u = 1 / this.project!.scale;
     const small = Math.hypot(r.x1 - r.x0, r.y1 - r.y0) * this.view.k < 6;
-    if (small && kind !== 'poteau' && kind !== 'issue') return;
-    if (small || kind === 'issue') {
+    if (small && kind !== 'poteau' && !mark) return;
+    if (small || mark) {
       // Un simple clic suffit : le poteau prend la taille des autres, l'issue une taille de repère.
       const model = this.project!.items.filter((i) => i.kind === 'poteau').sort((a, b) => dist(centre(a), { x: r.x0, y: r.y0 }) - dist(centre(b), { x: r.x0, y: r.y0 }))[0];
-      const w = kind === 'issue' ? 0.9 * u : model ? model.x1 - model.x0 : 0.3 * u;
-      const h = kind === 'issue' ? 0.9 * u : model ? model.y1 - model.y0 : 0.3 * u;
+      const w = mark ? 0.9 * u : model ? model.x1 - model.x0 : 0.3 * u;
+      const h = mark ? 0.9 * u : model ? model.y1 - model.y0 : 0.3 * u;
       r = { x0: r.x0 - w / 2, y0: r.y0 - h / 2, x1: r.x0 + w / 2, y1: r.y0 + h / 2 };
     }
     if (kind === 'poteau') r = this.onFiles(r);
@@ -617,12 +618,13 @@ export class PlanView {
     const color = item.doubt ? RED : COLORS[item.kind];
     const on = item.id === this.selected;
     c.strokeStyle = c.fillStyle = color;
-    if (item.kind === 'issue') {
+    const mark = item.kind === 'issue' || item.kind === 'entree';
+    if (mark) {
       const m = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
       c.beginPath();
       c.arc(m.x, m.y, Math.max(6, Math.min(14, r.w / 2)), 0, 7);
       c.fill();
-      this.tag(c, `${item.name || 'Issue'}${item.up ? ` · ${item.up} UP` : ''}`, m.x + 12, m.y, color);
+      this.tag(c, `${item.kind === 'entree' ? 'Entrée' : item.name || 'Issue'}${item.up ? ` · ${item.up} UP` : ''}`, m.x + 12, m.y + (item.kind === 'entree' ? 18 : 0), color);
     } else {
       // Un poteau reste repérable même vu de loin.
       const min = item.kind === 'poteau' ? 7 : 2;
@@ -641,8 +643,8 @@ export class PlanView {
       }
       if (item.name && (on || w > c.measureText(item.name).width)) this.tag(c, item.name, x + 4, y + 10, color);
     }
-    if (on && item.kind !== 'issue') for (const q of this.corners(r0)) this.grip(c, this.toScreen(q));
-    if (on && item.kind === 'issue') {
+    if (on && !mark) for (const q of this.corners(r0)) this.grip(c, this.toScreen(q));
+    if (on && mark) {
       c.beginPath();
       c.arc(r.x + r.w / 2, r.y + r.h / 2, Math.max(6, Math.min(14, r.w / 2)) + 4, 0, 7);
       c.lineWidth = 2;
@@ -670,7 +672,7 @@ export class PlanView {
     const box: Rect = this.drag?.kind === 'grip' && this.drag.id === zone.id ? this.drag.now : zone;
     const b = this.screenRect(box);
     const moving = box !== zone;
-    if (zone.kind === 'allee') {
+    if (zone.kind !== 'gondoles') {
       c.fillStyle = '#1d47c414';
       c.fillRect(b.x, b.y, b.w, b.h);
     }
@@ -682,6 +684,13 @@ export class PlanView {
         c.strokeStyle = '#33475c';
         c.fillRect(r.x, r.y, r.w, r.h);
         if (Math.min(r.w, r.h) > 2.5) c.strokeRect(r.x, r.y, r.w, r.h);
+      }
+      for (const q of layout.covers) {
+        const r = this.screenRect(toPage(q));
+        c.fillStyle = '#c9c9c9';
+        c.strokeStyle = '#33475c';
+        c.fillRect(r.x, r.y, r.w, r.h);
+        c.strokeRect(r.x, r.y, r.w, r.h);
       }
       this.paintWidths(c, zone, { layout, toPage });
       for (const p of layout.exposed) {

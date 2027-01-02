@@ -24,8 +24,8 @@ export const RULES = {
   centralAisle: 1200,
   /** Passage gardé autour des meubles fixes, murs et issues. */
   clearance: 180,
-  /** Sous cette profondeur, pas d'élément devant le poteau. */
-  minDepth: 15,
+  /** Sous 20 cm, un habillage remplace l'élément devant le poteau. Un centimètre de marge pour les arrondis. */
+  minDepth: 19,
   /** Un bout de rangée plus court ne vaut pas deux têtes. */
   shortest: 2,
 } as const;
@@ -85,8 +85,8 @@ export interface Layout {
   /** Largeurs des allées entre rangées voisines, dans l'ordre. */
   aisles: { from: number; to: number }[];
   crossings: { from: number; to: number }[];
-  /** Éléments et têtes supprimés, le poteau ne leur laissant pas assez de profondeur. */
-  dropped: number;
+  /** Habillages, là où un poteau ne laisse pas assez de profondeur à un élément ou une tête. */
+  covers: Rect[];
   /** Poteaux restés hors des rangées. */
   exposed: Rect[];
   notices: Notice[];
@@ -118,7 +118,7 @@ export function rectToSegment(r: Rect, a: Pt, b: Pt): number {
 }
 
 export function layOut(z: LayoutInput): Layout {
-  const none: Layout = { rows: [], pieces: [], aisles: [], crossings: [], dropped: 0, exposed: [], notices: [] };
+  const none: Layout = { rows: [], pieces: [], aisles: [], crossings: [], covers: [], exposed: [], notices: [] };
   const refuse = (text: string, exposed: Rect[] = []): Layout => ({ ...none, exposed, notices: [{ level: 'rouge', text }] });
   const length = Math.floor(z.length + 1e-6), width = Math.floor(z.width + 1e-6);
   const zone: Rect = { x0: 0, y0: 0, x1: length, y1: width };
@@ -204,7 +204,7 @@ export function layOut(z: LayoutInput): Layout {
     );
   }
 
-  const out: Layout = { ...none, rows: [], pieces: [], notices: [] };
+  const out: Layout = { ...none, rows: [], pieces: [], covers: [], notices: [] };
   let trimmed = false;
   starts.forEach((from, n) => {
     const row: Row = { from, faces: faces(n), runs: [] };
@@ -213,9 +213,7 @@ export function layOut(z: LayoutInput): Layout {
       if (runs.length !== 1 || runs[0].x1 - runs[0].x0 !== segmentLength(RULES, s)) trimmed = true;
       for (const r of runs) {
         row.runs.push({ x0: r.x0, y0: from, x1: r.x1, y1: from + row.faces[0] + row.faces[1] });
-        const pieces = furnish(r, n, row, posts);
-        out.dropped += 2 * r.widths.length + 2 - pieces.length;
-        out.pieces.push(...pieces);
+        furnish(r, n, row, posts, out);
       }
     }
     out.rows.push(row);
@@ -236,7 +234,7 @@ export function layOut(z: LayoutInput): Layout {
   if (z.sides) for (const [i, e] of edges.entries()) if (e < RULES.aisle) warn('orange', `Un poteau impose une rangée à ${m(e)} m du bord de la zone (${i ? 'dernière' : 'première'} rangée). Garde ${m(RULES.aisle - e)} m libres à côté.`);
   const tight = out.aisles.filter((a, i) => a.to - a.from < RULES.palletAisle && (pallet(i, 'b') || pallet(i + 1, 'a')));
   if (tight.length) warn('orange', `${many(tight.length, 'allée devant palettes fait', 'allées devant palettes font')} moins de ${m(RULES.palletAisle)} m (${m(Math.min(...tight.map((a) => a.to - a.from)))} m au plus étroit).`);
-  if (trimmed) warn('orange', 'Des rangées sont raccourcies ou retirées autour des murs, des issues, des meubles fixes, de l’allée centrale ou des gondoles voisines.');
+  if (trimmed) warn('orange', 'Des rangées sont raccourcies ou retirées autour des murs, des issues, des meubles fixes, des allées ou des gondoles voisines.');
   return out;
 }
 
@@ -282,8 +280,7 @@ function fillSegment(s: Segment, y: number, faces: [number, number], free: (r: R
 }
 
 /** Pose les éléments et les têtes d'un tronçon, en creusant ceux qui rencontrent un poteau. */
-function furnish(r: Run, row: number, { from, faces }: Row, posts: Rect[]): Piece[] {
-  const out: Piece[] = [];
+function furnish(r: Run, row: number, { from, faces }: Row, posts: Rect[], out: Layout): void {
   const spine = from + faces[0], end = spine + faces[1];
   const put = (p: Piece, toward: 'x0' | 'x1' | 'y0' | 'y1') => {
     const full = { ...p };
@@ -297,7 +294,8 @@ function furnish(r: Run, row: number, { from, faces }: Row, posts: Rect[]): Piec
       p.cut = true;
     }
     const depth = toward[0] === 'y' ? p.y1 - p.y0 : p.x1 - p.x0;
-    if (depth >= RULES.minDepth) out.push(p);
+    if (depth >= RULES.minDepth) out.pieces.push(p);
+    else out.covers.push({ x0: full.x0, y0: full.y0, x1: full.x1, y1: full.y1 });
   };
   let x = r.x0 + RULES.head;
   for (const w of r.widths) {
@@ -309,5 +307,4 @@ function furnish(r: Run, row: number, { from, faces }: Row, posts: Rect[]): Piec
   const head = { kind: 'tete' as const, row, side: null, pallet: false, cut: false, narrow: false, y0: from, y1: end };
   put({ ...head, x0: r.x0, x1: r.x0 + RULES.head }, 'x0');
   put({ ...head, x0: r.x1 - RULES.head, x1: r.x1 }, 'x1');
-  return out;
 }

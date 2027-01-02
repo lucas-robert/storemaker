@@ -1,4 +1,5 @@
 import { findColumns } from './detect/columns.ts';
+import { findEntry } from './detect/entry.ts';
 import { findExits } from './detect/exits.ts';
 import { findFixtures, innerWalls } from './detect/fixtures.ts';
 import { findOutline } from './detect/outline.ts';
@@ -67,9 +68,13 @@ export function readPlan(scene: Scene, p: Project, freshOutline = false): Projec
     });
   }
   const half = 0.45 / p.scale;
-  for (const e of findExits(list, p.roles, p.scale, outline)) {
+  const exits = findExits(list, p.roles, p.scale, outline);
+  for (const e of exits) {
     read.push({ x0: e.x - half, y0: e.y - half, x1: e.x + half, y1: e.y + half, kind: 'issue', name: e.name, up: e.up, doubt: e.doubt });
   }
+  // Une entrée placée ou validée à la main vaut mieux qu'une nouvelle supposition.
+  const entry = p.items.some((i) => i.kind === 'entree' && i.touched) ? null : findEntry(list, p.scale, outline, exits);
+  if (entry) read.push({ x0: entry.x - half, y0: entry.y - half, x1: entry.x + half, y1: entry.y + half, kind: 'entree', name: '', up: null, doubt: entry.doubt });
   const posts = columns.map((c) => ({ x: (c.x0 + c.x1) / 2, y: (c.y0 + c.y1) / 2 }));
   for (const w of innerWalls(scene, p.roles, p.scale, outline)) {
     // L'habillage d'un poteau n'est pas un mur.
