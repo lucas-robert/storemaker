@@ -1,4 +1,5 @@
 import { centre, polygonArea, type Pt, type Rect } from './geometry.ts';
+import type { Family } from './families.ts';
 import type { Walls } from './layout/walls.ts';
 import type { Zone } from './layout/zones.ts';
 import type { Role } from './roles.ts';
@@ -38,6 +39,8 @@ export interface Project {
   zones: Zone[];
   /** Gondoles murales ; null tant que la question n'a pas été posée. */
   walls: Walls | null;
+  /** Familles à implanter et leur nombre d'éléments. */
+  families: Family[];
 }
 
 export interface Doubt {

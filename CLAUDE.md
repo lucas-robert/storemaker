@@ -25,6 +25,7 @@ npm run build                         # dist/index.html, page autonome
 - `src/core/readPlan.ts` : enchaîne échelle, rôles des calques, contour, puis une reconnaissance par fichier dans `src/core/detect`.
 - `src/core/visible.ts`, `raster.ts` : traits réellement visibles, sur une grille de 10 cm. Un PDF cache souvent d'anciennes versions sous des aplats blancs.
 - `src/core/project.ts` : éléments du plan, points à vérifier, verrou avant implantation. `file.ts` : fichier `.storemaker`.
+- `src/core/families.ts` : liste des familles, totaux, lecture et écriture du CSV.
 - `src/core/layout` : calepinage d'une zone, allée centrale, culs-de-sac, gondoles murales et aimant du tracé, sans dépendance à l'écran.
 - `src/app/main.ts` : panneaux et état. `view.ts` : plan, souris, dessin. `engine.worker.ts` : calculs en arrière-plan.
 

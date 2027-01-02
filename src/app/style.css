@@ -102,3 +102,13 @@ aside { display: flex; flex-direction: column; gap: 14px; padding: 16px; overflo
 .slider output { font-weight: 700; }
 .slider input { width: 100%; accent-color: var(--blue); }
 .swatch.habillage { background: #c9c9c9; }
+.notice.ok { background: #e2f3e9; color: var(--green); }
+.notice ul { margin: 4px 0 0; padding-left: 18px; }
+main.wide { grid-template-columns: 540px 1fr; }
+.families { width: 100%; border-collapse: collapse; }
+.families th { padding: 4px; border-bottom: 2px solid var(--ink); font-size: 13px; text-align: left; }
+.families td { padding: 4px; border-bottom: 1px solid #e3e8ec; }
+.families td:first-child { width: 100%; }
+.families td:first-child input { width: 100%; }
+.families td:nth-child(4) { text-align: center; }
+.families input:invalid { border-color: var(--red); }
