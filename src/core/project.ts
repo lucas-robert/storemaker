@@ -41,6 +41,8 @@ export interface Project {
   walls: Walls | null;
   /** Familles à implanter et leur nombre d'éléments. */
   families: Family[];
+  /** Vrai une fois les familles réparties sur les gondoles. */
+  spread: boolean;
 }
 
 export interface Doubt {

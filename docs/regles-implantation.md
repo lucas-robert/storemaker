@@ -133,7 +133,7 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | Les issues, les portes et les RIA restent dégagés : 1,00 de chaque côté d'une porte, 0,60 d'un RIA. Seuls ceux écrits sur le plan sont reconnus. | À confirmer |
 | Pas de murale à moins de 2,40 face à un meuble fixe, ni devant une caisse. | À confirmer |
 | Dans un angle, le mur le plus long est garni jusqu'au bout. | À confirmer |
-| Les murales sont proposées en 0,50. Si leur famille demande du 0,80, elles sont balisées en rouge (avec la répartition par famille, étape 4). | Décidé |
+| Les murales sont proposées en 0,50. Si leur famille demande du 0,80, elles sont balisées en rouge à la répartition. | Décidé |
 | Une murale porte la même famille que les gondoles au bout desquelles elle se trouve. | Décidé |
 
 ## 9. Éléments par famille
@@ -145,10 +145,16 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | Chaque famille a un nom, un univers, un nombre entier d'éléments, et une case « palettes » pour les éléments de 0,80. | À confirmer |
 | Un import remplace toute la liste. Ce qui n'est pas compris reste vide et se signale. | À confirmer |
 | Un élément moins large ou moins profond compte pour un élément dans la comparaison avec le plan. | À confirmer |
+| Les familles se répartissent à la suite, de l'entrée vers le fond, dans l'ordre des univers puis de la liste. Ce qui reste libre se retrouve au bout. | À confirmer |
+| Dans un univers, les familles sur palettes passent d'abord, pour partager les mêmes faces en 0,80. | À confirmer |
+| La répartition met en 0,80 les faces qui reçoivent des palettes, et les autres en 0,50. | À confirmer |
+| Une zone qui porte le nom d'un univers lui est réservée. Les autres se remplissent selon leur côté. | À confirmer |
+| Une famille sans univers n'est pas placée. Une famille qui n'a pas la place de son côté ne déborde pas de l'autre : elle est signalée. | À confirmer |
+| Une murale suit la gondole la plus proche, à 6 m au plus. Au-delà, elle reste sans famille. | À confirmer |
 | Les éléments muraux sont compris dans ce total. | Décidé |
-| Le vrac se déclare comme une famille à part, avec son propre nombre d'éléments (étape 4). | Décidé |
-| Ordre des familles, de l'entrée vers le fond, à droite en entrant : textile, bazar, DPH (étape 4). | Décidé |
-| Ordre des familles, de l'entrée vers le fond, à gauche en entrant : liquides, épicerie, frais (étape 4). | Décidé |
+| Le vrac se déclare comme une famille à part, avec son propre nombre d'éléments. | Décidé |
+| Ordre des familles, de l'entrée vers le fond, à droite en entrant : textile, bazar, DPH. | Décidé |
+| Ordre des familles, de l'entrée vers le fond, à gauche en entrant : liquides, épicerie, frais. | Décidé |
 | Les têtes de gondole (TG) servent à la promo : elles ne comptent pas dans les familles. Le décompte les donne par univers (« 12 TG Épicerie, 8 TG DPH »), d'après le nom des zones. | Décidé |
 
 ## 10. Retouches à la main

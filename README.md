@@ -8,7 +8,7 @@ Tout se passe dans le navigateur : pas de compte, pas de serveur, le plan reste 
 1. **Lire et valider le plan** : fait.
 2. **Calepiner une zone** : fait.
 3. Ajuster et alerter : à venir.
-4. Répartir les familles : la liste des familles se remplit ou s'importe, la répartition sur le plan est à venir.
+4. Répartir les familles : fait.
 5. Exporter en PDF coté et DXF : à venir.
 
 Les règles d'implantation sont dans [docs/regles-implantation.md](docs/regles-implantation.md).
@@ -26,6 +26,7 @@ Elle est publique, mais les plans ouverts restent sur l'ordinateur.
 6. Place l'allée centrale face à l'entrée, trace les allées principales, puis les zones à remplir, et nomme-les. Les angles s'aimantent sur les meubles et les gondoles posées (Alt pour l'éviter).
 7. Règle le sens, les allées et les faces en palettes de chaque zone.
 8. Donne le nombre de familles et remplis la liste, ou importe un CSV (`Famille;Univers;Éléments;Palettes`, modèle à télécharger dans l'outil). Le total se compare aux éléments posés.
+   Lance ensuite la répartition : chaque famille prend sa place et sa couleur. Une zone nommée comme un univers (« Épicerie ») lui est réservée.
 9. Exporte le plan, ses zones et ses familles : le fichier `.storemaker` se rouvre sur un autre ordinateur, sans le PDF.
 
 ## Développer

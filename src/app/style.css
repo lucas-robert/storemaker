@@ -109,6 +109,7 @@ main.wide { grid-template-columns: 540px 1fr; }
 .families th { padding: 4px; border-bottom: 2px solid var(--ink); font-size: 13px; text-align: left; }
 .families td { padding: 4px; border-bottom: 1px solid #e3e8ec; }
 .families td:first-child { width: 100%; }
-.families td:first-child input { width: 100%; }
+.families td:first-child input { width: calc(100% - 30px); }
+.families .swatch { display: inline-block; margin-right: 8px; vertical-align: middle; }
 .families td:nth-child(4) { text-align: center; }
 .families input:invalid { border-color: var(--red); }

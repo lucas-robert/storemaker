@@ -1,5 +1,7 @@
 import { centre, dist, nearestOnSegment, turn, type Pt, type Rect } from '../core/geometry.ts';
 import { attract } from '../core/layout/attract.ts';
+import { familyColor, type Family } from '../core/families.ts';
+import type { Spread } from '../core/layout/spread.ts';
 import type { WallPiece } from '../core/layout/walls.ts';
 import type { Planted, Zone } from '../core/layout/zones.ts';
 import type { Item, Project } from '../core/project.ts';
@@ -17,6 +19,8 @@ export interface Planting {
   deadEnds: Map<string, Pt[]>;
   /** Vrai tant que les murales ne sont qu'une proposition. */
   draft: boolean;
+  /** Familles réparties, à l'étape qui les montre. */
+  spread?: { list: Family[]; on: Spread };
 }
 
 /** Une zone et ce que le moteur y a posé. */
@@ -550,6 +554,7 @@ export class PlanView {
     if (this.planting) {
       this.paintWalls(c, this.planting);
       for (const z of this.planting.zones) this.paintZone(c, z);
+      this.paintFamilies(c);
       for (const q of [...this.planting.deadEnds.values()].flat()) this.paintDeadEnd(c, this.toScreen(q));
     }
     this.paintDraft(c, p);
@@ -655,15 +660,45 @@ export class PlanView {
     }
   }
 
-  private paintWalls(c: CanvasRenderingContext2D, { walls, draft }: Planting) {
+  /** Couleur de ce que porte un élément ; indéfini hors de l'étape des familles. */
+  private stock(id: string | null | undefined, deep: boolean): { fill: string; wrong: boolean } | undefined {
+    const s = this.planting?.spread;
+    if (!s || id === undefined) return undefined;
+    const rank = s.list.findIndex((f) => f.id === id);
+    return rank < 0 ? { fill: '#fff', wrong: false } : { fill: familyColor(rank), wrong: s.list[rank].pallet && !deep };
+  }
+
+  /** Nom de chaque famille sur ses gondoles, là où il y a la place de le lire. */
+  private paintFamilies(c: CanvasRenderingContext2D) {
+    const s = this.planting?.spread;
+    if (!s) return;
+    for (const b of s.on.blocks) {
+      const name = s.list.find((f) => f.id === b.family)?.name;
+      const r = this.screenRect(b.box);
+      const high = r.h > r.w;
+      if (!name || Math.min(r.w, r.h) < 9) continue;
+      let text = name;
+      while (text.length > 2 && c.measureText(text).width > Math.max(r.w, r.h) - 6) text = `${text.replace(/…$/, '').slice(0, -1)}…`;
+      if (text.length < Math.min(4, name.length)) continue;
+      c.save();
+      c.translate(r.x + r.w / 2, r.y + r.h / 2);
+      if (high) c.rotate(-Math.PI / 2);
+      c.fillStyle = '#16202c';
+      c.fillText(text, -c.measureText(text).width / 2, 0);
+      c.restore();
+    }
+  }
+
+  private paintWalls(c: CanvasRenderingContext2D, { walls, draft, spread }: Planting) {
     const run = this.selected?.startsWith('m') ? walls[Number(this.selected.slice(1))]?.run : undefined;
     c.setLineDash(draft ? [3, 2] : []);
     for (const [i, w] of walls.entries()) {
       const r = this.screenRect(w);
       const on = w.run === run;
-      c.fillStyle = w.cut ? '#f6c56b' : '#d9cdea';
-      c.strokeStyle = on ? '#1d47c4' : '#54407a';
-      c.lineWidth = on ? (`m${i}` === this.selected ? 4 : 2) : 1;
+      const held = spread && this.stock(spread.on.walls[i], false);
+      c.fillStyle = held?.fill ?? (w.cut ? '#f6c56b' : '#d9cdea');
+      c.strokeStyle = on ? '#1d47c4' : held?.wrong ? RED : '#54407a';
+      c.lineWidth = on ? (`m${i}` === this.selected ? 4 : 2) : held?.wrong ? 2 : 1;
       c.fillRect(r.x, r.y, r.w, r.h);
       c.strokeRect(r.x, r.y, r.w, r.h);
     }
@@ -691,10 +726,13 @@ export class PlanView {
     }
     if (!moving) {
       c.lineWidth = 1;
-      for (const p of layout.pieces) {
+      const carried = this.planting?.spread?.on.zones.get(zone.id);
+      for (const [i, p] of layout.pieces.entries()) {
+        const held = p.kind === 'element' ? this.stock(carried?.[i], p.pallet) : undefined;
         const r = this.screenRect(toPage(p));
-        c.fillStyle = p.cut ? '#f6c56b' : p.kind === 'tete' ? '#8fa3b8' : p.pallet ? '#b9dcc6' : '#e4ebf5';
-        c.strokeStyle = '#33475c';
+        c.fillStyle = held?.fill ?? (p.cut ? '#f6c56b' : p.kind === 'tete' ? '#8fa3b8' : p.pallet ? '#b9dcc6' : '#e4ebf5');
+        c.strokeStyle = held?.wrong ? RED : '#33475c';
+        c.lineWidth = held?.wrong ? 2 : 1;
         c.fillRect(r.x, r.y, r.w, r.h);
         if (Math.min(r.w, r.h) > 2.5) c.strokeRect(r.x, r.y, r.w, r.h);
       }
