@@ -15,6 +15,9 @@ Les règles d'implantation sont dans [docs/regles-implantation.md](docs/regles-i
 
 ## Utiliser l'outil
 
+En ligne : <https://lucas-robert.github.io/storemaker/>. Chaque fusion sur `main` met la page à jour.
+Elle est publique, mais les plans ouverts restent sur l'ordinateur.
+
 1. Ouvre un plan PDF exporté d'un logiciel de dessin. Un plan scanné n'est pas lisible.
 2. Contrôle l'échelle sur une cote connue.
 3. Masque les calques inutiles, ou corrige leur rôle.
