@@ -14,6 +14,7 @@ export type Request =
   | { type: 'open'; id: number; name: string; data: ArrayBuffer }
   | { type: 'read'; id: number; project: Project; freshOutline: boolean }
   | { type: 'save'; id: number; project: Project }
+  | { type: 'spread'; id: number; project: Project }
   | { type: 'direction'; id: number; roles: Role[]; rect: Rect }
   | { type: 'keeps'; id: number }
   | { type: 'corners'; id: number; roles: Role[]; shown: boolean[]; scale: number; rect: Rect }

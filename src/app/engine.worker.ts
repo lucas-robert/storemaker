@@ -6,6 +6,7 @@ import { load, save } from '../core/file.ts';
 import type { Pt } from '../core/geometry.ts';
 import { furnitureCorners } from '../core/layout/attract.ts';
 import { currentDirection } from '../core/layout/direction.ts';
+import { spreadFamilies } from '../core/layout/spread.ts';
 import { findKeeps } from '../core/layout/walls.ts';
 import type { Project } from '../core/project.ts';
 import { openPlan, readPlan } from '../core/readPlan.ts';
@@ -38,6 +39,7 @@ self.onmessage = async ({ data: m }: MessageEvent<Request>) => {
       transfer.push(file.buffer);
       value = file;
     } else if (m.type === 'direction') value = currentDirection(need(), m.roles, m.rect);
+    else if (m.type === 'spread') value = spreadFamilies(m.project);
     else if (m.type === 'keeps') value = findKeeps(need());
     else if (m.type === 'corners') {
       const list = furnitureCorners(need(), m.roles, m.shown, m.scale, m.rect);

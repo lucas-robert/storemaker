@@ -4,13 +4,14 @@ import {
   type Doubt, type Item, type Kind, type Project,
 } from '../core/project.ts';
 import {
-  decodeCsv, editFamily, MAX_FAMILIES, needs, parseCsv, readCount, removeFamily, resizeFamilies, templateFamilies, toCsv, UNIVERSES,
+  decodeCsv, editFamily, familyColor, MAX_FAMILIES, needs, parseCsv, readCount, removeFamily, resizeFamilies, templateFamilies, toCsv, UNIVERSES,
   type Family, type Universe,
 } from '../core/families.ts';
 import { exitWidth } from '../core/detect/exits.ts';
 import { RULES, type Side } from '../core/layout/layout.ts';
 import { editZone, faceKey, headsByZone, newZone, plantAll, removeZone, tally, type Direction, type Tally, type Zone, type ZoneKind } from '../core/layout/zones.ts';
 import { proposeAisle } from '../core/layout/central.ts';
+import { spread, type Spread } from '../core/layout/spread.ts';
 import { findDeadEnds } from '../core/layout/deadends.ts';
 import { plantWalls, type Keep, type WallPiece } from '../core/layout/walls.ts';
 import { ROLES, SHOWN, type Role } from '../core/roles.ts';
@@ -61,9 +62,10 @@ const view = new PlanView({
   draw: (v, width, height) => engine.ask<ImageBitmap | null>({ type: 'draw', view: v, width, height, shown }),
   snap: (at, reach) => engine.ask<Pt | null>({ type: 'snap', at, reach }),
   select(id) {
+    // Un clic sur les couleurs ne doit pas faire quitter la répartition.
+    if (step === 'familles' && planted(project!)) return;
     selected = id;
     if (id === 'contour' || project?.items.some((i) => i.id === id)) step = 'verifier';
-    else if (id && step === 'familles') step = 'implanter';
     render();
   },
   place: (id, r) => change(project!.zones.some((z) => z.id === id) ? editZone(project!, id, r) : place(project!, id, r)),
@@ -113,7 +115,7 @@ let keeps: Keep[] = [];
 /** Tout ce qui est implanté, recalculé seulement quand le projet change. */
 function planting(p: Project): Planting {
   // Remplir la liste des familles ne déplace aucune gondole.
-  const same = shownFor && (Object.keys(p) as (keyof Project)[]).every((k) => k === 'families' || p[k] === shownFor![k]);
+  const same = shownFor && (Object.keys(p) as (keyof Project)[]).every((k) => k === 'families' || k === 'spread' || p[k] === shownFor![k]);
   if (!same) {
     const done = plantAll(p);
     const walls = plantWalls(p, p.walls ?? { on: true, keep: keeps, skip: [] });
@@ -126,6 +128,27 @@ function planting(p: Project): Planting {
     shownFor = p;
   }
   return shownNow;
+}
+
+let spreadFor: Project | null = null;
+let spreadNow: Spread | null = null;
+
+/** La répartition suit la liste et le plan ; rien tant qu'elle n'a pas été demandée. */
+function spreadOf(p: Project): Spread | null {
+  if (spreadFor !== p) {
+    const now = p.spread && p.families.length && planted(p) ? planting(p) : null;
+    spreadNow = now && spread(p, new Map(now.zones.map((z) => [z.zone.id, z.planted])), now.walls);
+    spreadFor = p;
+  }
+  return spreadNow;
+}
+
+/** Ce que le plan montre à l'étape en cours. */
+function shownPlanting(p: Project): Planting | null {
+  if (step === 'implanter') return planting(p);
+  if (step !== 'familles' || !planted(p)) return null;
+  const on = spreadOf(p);
+  return on ? { ...planting(p), spread: { list: p.families, on } } : planting(p);
 }
 
 async function enterPlanting() {
@@ -334,7 +357,7 @@ function render() {
   if (!project) root.replaceChildren(welcome());
   else {
     root.replaceChildren(header(project), el('main', { className: step === 'familles' ? 'wide' : '' }, panel(project), plan()));
-    view.show(project, selected, tool, step === 'implanter' || (step === 'familles' && planted(project)) ? planting(project) : null);
+    view.show(project, selected, tool, shownPlanting(project));
     root.querySelector('aside')!.scrollTop = scroll;
   }
   if (keep) {
@@ -810,6 +833,7 @@ function typeFamily(id: string, v: Partial<Omit<Family, 'id'>>) {
   dirty = true;
   (document.getElementById('annuler') as HTMLButtonElement).disabled = false;
   document.getElementById('bilan')?.replaceWith(familiesSummary(project));
+  if (project.spread) view.show(project, selected, tool, shownPlanting(project));
 }
 
 function familiesPanel(p: Project) {
@@ -846,6 +870,12 @@ const selectAll = (e: Event) => (e.target as HTMLInputElement).select();
 const clearError = (e: Event) => (e.target as HTMLInputElement).setCustomValidity('');
 const leaveOnEnter = (e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); };
 
+function swatch(rank: number) {
+  const s = el('span', { className: 'swatch' });
+  s.style.background = familyColor(rank);
+  return s;
+}
+
 function familiesTable(list: Family[]) {
   /** Entrée descend d'une ligne dans la même colonne, comme dans un tableur. */
   const down = (column: string, i: number) => (e: KeyboardEvent) => {
@@ -859,7 +889,7 @@ function familiesTable(list: Family[]) {
   return el('table', { className: 'families' },
     el('thead', {}, el('tr', {}, ...['Famille', 'Univers', 'Éléments', 'Palettes', ''].map((t) => el('th', { scope: 'col' }, t)))),
     el('tbody', {}, ...list.map((f, i) => el('tr', {},
-      el('td', {}, el('input', { type: 'text', id: `nom-${f.id}`, maxLength: 60, ariaLabel: `Nom de la famille ${i + 1}`, defaultValue: f.name, onfocus: selectAll, onkeydown: down('nom', i), onchange: (e: Event) => {
+      el('td', {}, swatch(i), el('input', { type: 'text', id: `nom-${f.id}`, maxLength: 60, ariaLabel: `Nom de la famille ${i + 1}`, defaultValue: f.name, onfocus: selectAll, onkeydown: down('nom', i), onchange: (e: Event) => {
         const input = e.target as HTMLInputElement;
         typeFamily(f.id, { name: input.value });
         // Un nom vidé reprend sa valeur d'avant.
@@ -882,6 +912,45 @@ function familiesTable(list: Family[]) {
   );
 }
 
+/** Les faces en 80 cm demandent plusieurs calculs : le moteur s'en charge, l'écran reste fluide. */
+async function spreadOut() {
+  const asked = project!;
+  busy = 'Répartition des familles';
+  render();
+  try {
+    const { zones } = await engine.ask<Project>({ type: 'spread', project: asked });
+    busy = '';
+    // Une zone retouchée pendant le calcul garde sa retouche.
+    change({ ...project!, spread: true, zones: project!.zones === asked.zones ? zones : project!.zones });
+  } catch (e) {
+    error = (e as Error).message;
+  } finally {
+    busy = '';
+    render();
+  }
+}
+
+/** Lance la répartition, puis dit ce qui n'a pas trouvé sa place. */
+function spreadReport(p: Project) {
+  const go = el('button', { id: 'repartir', className: p.spread ? '' : 'main', disabled: !!busy, onclick: () => void spreadOut() }, p.spread ? 'Répartir à nouveau' : 'Répartir les familles sur le plan');
+  const s = spreadOf(p);
+  if (!s) return [go, el('p', { className: 'soft' }, 'Les faces en palettes cochées à l’étape 4 seront recalculées.')];
+  const names = (m: Map<string, number>) => p.families.filter((f) => m.has(f.id)).map((f) => `${f.name} ${m.get(f.id)}`).join(', ');
+  const sum = (m: Map<string, number>) => [...m.values()].reduce((a, v) => a + v, 0);
+  const homeless = new Set(s.homeless);
+  const missing = new Map([...s.missing].filter(([id]) => !homeless.has(id)));
+  const say = (text: string, level = '') => el('p', { className: `notice ${level}`, role: 'status' }, text);
+  return [
+    s.lost ? say('L’entrée ou l’allée centrale manque : impossible de savoir où sont la droite et la gauche. Place l’entrée à l’étape 3, ou donne aux zones le nom d’un univers.', 'red') : null,
+    homeless.size ? say(`Sans univers, donc pas placées : ${p.families.filter((f) => homeless.has(f.id)).map((f) => f.name).join(', ')}.`) : null,
+    missing.size ? say(`${count(sum(missing), 'élément')} sans place : ${names(missing)}. ${s.free ? 'Il reste de la place, mais de l’autre côté ou dans une zone réservée à un autre univers.' : 'Agrandis les zones ou réduis les familles.'}`, 'red') : null,
+    s.shallow.size ? say(`En rouge sur le plan, palettes posées sur moins de 80 cm : ${names(s.shallow)}.`, 'red') : null,
+    !s.lost && !s.missing.size ? say('Toutes les familles sont placées.', 'ok') : null,
+    el('p', { className: 'soft' }, `${count(s.free, 'élément')} sans famille, en blanc sur le plan.`),
+    el('div', { className: 'row' }, go, el('button', { onclick: () => change({ ...project!, spread: false }) }, 'Retirer les couleurs')),
+  ].filter((n) => n !== null);
+}
+
 /** Ce que demandent les familles, face à ce qui est posé sur le plan. */
 function familiesSummary(p: Project) {
   const box = el('div', { id: 'bilan', className: p.families.length ? 'card' : '' });
@@ -902,7 +971,8 @@ function familiesSummary(p: Project) {
     const gap = put - n.total;
     box.append(el('p', { className: gap < 0 ? 'notice red' : 'notice ok' }, `${count(put, 'élément posé', 'éléments posés')} sur le plan : ${gap < 0 ? `il en manque ${-gap}` : gap ? `il en reste ${gap} de libre${gap > 1 ? 's' : ''}` : 'le compte est bon'}.`));
     const pallets = sums.reduce((a, t) => a + t.pallets, 0);
-    if (pallets < n.pallets) box.append(el('p', { className: 'notice' }, `Palettes : ${count(pallets, 'élément')} en 80 cm sur le plan pour ${n.pallets} demandés. Coche des faces en palettes dans les zones, à l’étape 4.`));
+    if (!p.spread && pallets < n.pallets) box.append(el('p', { className: 'notice' }, `Palettes : ${count(pallets, 'élément')} en 80 cm sur le plan pour ${n.pallets} demandés. La répartition passera les faces utiles en 80 cm.`));
+    box.append(...spreadReport(p));
   }
   return box;
 }

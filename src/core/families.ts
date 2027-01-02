@@ -26,6 +26,9 @@ export interface Family {
 export const MAX_FAMILIES = 300;
 const MAX_ELEMENTS = 9999;
 
+/** Une teinte par famille, éloignée de celle de ses voisines dans la liste. */
+export const familyColor = (rank: number) => `hsl(${Math.round((rank * 137.5 + 205) % 360)} 62% ${rank % 2 ? 68 : 80}%)`;
+
 const nextId = (list: Family[]) => `f${list.reduce((n, f) => Math.max(n, Number(f.id.slice(1)) || 0), 0) + 1}`;
 
 function freeName(list: Family[]): string {

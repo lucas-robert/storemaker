@@ -79,11 +79,10 @@ function solveRows(p: RowsProblem, widest: number): number[] | null {
     const depth = a + b;
     const cost = new Float64Array(size + 1).fill(Infinity);
     const back = new Int32Array(size + 1).fill(-1);
-    const own = new Float64Array(size + 1).fill(-1);
+    const own = new Float64Array(size + 1);
     let any = false;
     /** Un poteau au milieu de la rangée laisse la même profondeur aux deux faces. */
-    const ownCost = (s: number) => {
-      if (own[s] >= 0) return own[s];
+    for (let s = 0; s <= size - depth; s++) {
       let c = 0, k = 0;
       for (const q of p.posts) {
         if (q.to <= s || q.from >= s + depth) continue;
@@ -92,25 +91,30 @@ function solveRows(p: RowsProblem, widest: number): number[] | null {
         if (q.from < s + a && q.from - s < p.minDepth) c += MISSING;
         if (q.to > s + a && s + depth - q.to < p.minDepth) c += MISSING;
       }
-      return (own[s] = k ? c / k : 0);
-    };
-    const reach = (from: number, s: number, c: number) => {
-      const v = c + ownCost(s);
-      if (v < cost[s + depth]) {
-        cost[s + depth] = v;
-        back[s + depth] = from;
+      if (k) own[s] = c / k;
+    }
+    if (n === 0) {
+      for (let s = p.start.min; s <= Math.min(clear[0], size - depth); s++) {
+        cost[s + depth] = edgeCost(p.start, s) + own[s];
+        back[s + depth] = 0;
         any = true;
       }
-    };
-    if (n === 0) {
-      for (let s = p.start.min; s <= Math.min(clear[0], size - depth); s++) reach(0, s, edgeCost(p.start, s));
     } else {
       const { min, want } = p.gap(n);
       for (let e = 0; e <= size; e++) {
         const c = prev![e];
         if (c === Infinity) continue;
         const last = Math.min(clear[e], e + widest, size - depth);
-        for (let s = e + min; s <= last; s++) reach(e, s, c + (s - e - want) ** 2);
+        // Cette boucle tourne des dizaines de millions de fois : rien d'autre que du calcul ici.
+        for (let s = e + min; s <= last; s++) {
+          const off = s - e - want;
+          const v = c + off * off + own[s];
+          if (v < cost[s + depth]) {
+            cost[s + depth] = v;
+            back[s + depth] = e;
+            any = true;
+          }
+        }
       }
     }
     if (!any) break;
