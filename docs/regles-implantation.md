@@ -20,6 +20,7 @@ Les longueurs sont en mètres. Quand une règle change, elle change ici en même
 | Un croisement de files sans poteau dessiné est signalé comme poteau supposé, à valider. | Décidé |
 | Un poteau ajouté ou déplacé à la main s'aimante sur les files existantes. | Décidé |
 | Autour d'un îlot de service, tout comptoir à moins de 1,70 fait partie de l'îlot : aucune allée client n'est aussi étroite. | À confirmer |
+| Les meubles froids muraux se reconnaissent à leurs portes, dessinées ouvertes devant le meuble. | Décidé |
 | Le plan nettoyé s'exporte dans un fichier qui se rouvre sur un autre ordinateur. | Décidé |
 | Le résultat est une base de travail pour les agenceurs, rien n'est figé. | Décidé |
 

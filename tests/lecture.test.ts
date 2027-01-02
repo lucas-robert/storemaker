@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { labels, salesArea, writtenScale } from '../src/core/detect/texts.ts';
+import { furnitureLines } from '../src/core/detect/blocks.ts';
+import { wallUnits } from '../src/core/detect/cold.ts';
 import { findExits } from '../src/core/detect/exits.ts';
 import { NONE, SceneBuilder } from '../src/core/scene.ts';
 import { centre, type Pt, type Rect } from '../src/core/geometry.ts';
@@ -96,6 +98,22 @@ describe('lecture du plan', () => {
     expect(found).toContainEqual(['', 12, 22, 20, 24]);
     expect(found).toContainEqual(['Saucissons', 22, 24, 28, 25]);
     expect(found).toContainEqual(['Ilot chaud', 25, 11, 33, 19]);
+  });
+
+  it('trouve un meuble froid mural à ses portes, pas une étagère à palettes', () => {
+    const q = openPlan(shop({ wall: true }), 'essai');
+    const at = (i: Rect) => [i.x0 - OX, i.y0 - OY, i.x1 - OX, i.y1 - OY].map((v) => Math.round(v / M));
+    const fixed = kind(q, 'fixe');
+    expect(fixed.filter((i) => !i.doubt).map(at)).toContainEqual([20, 0, 28, 1]);
+    expect(fixed).toHaveLength(3);
+  });
+
+  it('reconnaît un meuble mural en L à son seul contour', () => {
+    const scene = shop({ wall: true });
+    const zone = [[0, 0], [40, 0], [40, 30], [0, 30]].map(([x, y]) => ({ x: OX + x * M, y: OY + y * M }));
+    const lines = furnitureLines(scene, SCALE, { x0: 0, y0: 0, x1: scene.width, y1: scene.height }, (i) => scene.layers[scene.layer[i]].name !== 'TEXTES');
+    const found = wallUnits(lines, SCALE, zone).map((i) => [i.x0 - OX, i.y0 - OY, i.x1 - OX, i.y1 - OY].map((v) => Math.round(v / M)));
+    expect(found).toEqual([[38, 18, 40, 30], [29, 28, 39, 30]]);
   });
 
   it('une nouvelle lecture respecte ce qui a été tranché', () => {

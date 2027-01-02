@@ -3,6 +3,7 @@ import { holdsFurniture, type Role } from '../roles.ts';
 import type { Scene } from '../scene.ts';
 import { invert, type Grid } from '../raster.ts';
 import { findBlocks, furnitureLines, moduleHits, neutral, split, strips, type Block } from './blocks.ts';
+import { doorUnits, wallUnits } from './cold.ts';
 import type { Label } from './texts.ts';
 
 export interface Fixture extends Rect {
@@ -12,7 +13,7 @@ export interface Fixture extends Rect {
 
 /** Mots qui désignent ce qui ne bouge pas : caisses, froid, stands et comptoirs. */
 const FIXED =
-  /caisse|stand|[iî]lot|poisson|boucher|charcut|trait(?:eur)?\b|boulang|p[aâ]tiss|sushi|fromag|d[ée]coupe|cave|accueil|man[eè]ge|froid|surgel|cr[eè]merie|vitrine|frais\b|^fruits|l[ée]gumes|saucisson|\bbacs?\b|libre.service|escalier|ascenseur|bassin|vivier/i;
+  /caisse|stand|[iî]lot|poisson|boucher|charcut|trait(?:eur)?\b|boulang|p[aâ]tiss|sushi|fromag|d[ée]coupe|cave|accueil|man[eè]ge|froid|surgel|cr[eè]merie|vitrine|frais\b|^fruits|l[ée]gumes|saucisson|\bbacs?\b|libre.service|\bls\b|escalier|ascenseur|bassin|vivier/i;
 
 /** Familles de traits, une par bit, pour ne parcourir le plan qu'une fois. */
 const OWN = 1, PLAIN = 2, SHELF = 4, SHARED = 8, OTHER = 16;
@@ -23,6 +24,9 @@ const frame = (zone: Pt[], margin: number): Rect => ({
   x1: Math.max(...zone.map((p) => p.x)) + margin,
   y1: Math.max(...zone.map((p) => p.y)) + margin,
 });
+
+/** Libre-service et froid : des meubles tournés vers le client, même quand le contour passe devant. */
+const FACING = /\bls\b|libre.service|froid|surgel/i;
 
 const DOUBT = 'Meuble à garder en place ?';
 
@@ -61,6 +65,11 @@ export function findFixtures(s: Scene, roles: Role[], metresPerUnit: number, zon
     return r === 'fixe' ? OWN : r === 'fond' ? PLAIN : r === 'gondole' ? SHELF : r === 'masque' || r === 'axe' ? 0 : OTHER;
   });
 
+  const facing = (r: Rect) => {
+    const w = (r.x1 - r.x0) * metresPerUnit, h = (r.y1 - r.y0) * metresPerUnit;
+    return Math.min(w, h) < 1.5 && Math.max(w, h) > 3 && depthFrom(zone, centre(r)) < 3 * u && FACING.test(nameOf(r));
+  };
+
   // Les caisses bordent la surface de vente : on les prend même si elles en débordent.
   const along = (bits: number, separate: boolean) =>
     groupRects(findBlocks(lines.pick(bits), metresPerUnit, separate).blocks.filter((b) => depthFrom(zone, centre(b)) < 4 * u), 0.25 * u)
@@ -85,6 +94,13 @@ export function findFixtures(s: Scene, roles: Role[], metresPerUnit: number, zon
     if (next.length >= 3) add(g, nameOf(g), DOUBT);
   }
 
+  // Des portes de meuble froid ne trompent pas, même si le contour passe devant le meuble.
+  const cold = doorUnits(s, roles, metresPerUnit, zone);
+  for (const c of cold) if (!taken(c, 0.4)) add(c, nameOf(c), '');
+  for (const r of wallUnits(lines.pick(255), metresPerUnit, zone)) {
+    if (!taken(r, 0.3) && !cold.some((c) => c.swing.some((d) => overlap(d, r) > 0))) add(r, nameOf(r), DOUBT);
+  }
+
   // Un stand n'est parfois qu'un contour : on prend la forme fermée autour de son nom, avant les meubles qu'elle contient.
   const closed = enclosed(lines.pick(255), zone);
   const stands = closed.components().filter((c) => c.cells.length * 0.01 > 3).flatMap((c) => split(closed, c, metresPerUnit));
@@ -103,7 +119,7 @@ export function findFixtures(s: Scene, roles: Role[], metresPerUnit: number, zon
   // Les calques partagés avec des cotes sont lus à part : leurs meubles y sont nets, sans les détails des autres.
   for (const bits of [SHARED, SHELF | PLAIN]) {
     const { blocks, grid } = findBlocks(lines.pick(bits), metresPerUnit);
-    const large = outermost(blocks.filter((r) => near(r) && r.area >= 3));
+    const large = outermost(blocks.filter((r) => (near(r) || facing(r)) && r.area >= 3));
     const modules = moduleHits(s, metresPerUnit, large);
     for (const [k, b] of large.entries()) {
       if (taken(b, 0.4) || b.area / (surface(b) * metresPerUnit ** 2) < 0.6) continue;
