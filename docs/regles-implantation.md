@@ -38,6 +38,8 @@ Les longueurs sont en mètres. Quand une règle change, elle change ici en même
 | Éléments par face avant une allée transversale | 15 au plus | Décidé |
 | Toutes les profondeurs d'élément sont possibles. | | Décidé |
 | Des éléments moins larges peuvent combler la fin d'une rangée. | | Décidé |
+| Largeurs de ces éléments | 1,00 et 0,66 | À confirmer |
+| Un bout de rangée isolé compte au moins 2 éléments par face. | | À confirmer |
 
 ### Têtes de gondole
 
@@ -64,6 +66,9 @@ Les longueurs sont en mètres. Quand une règle change, elle change ici en même
 | Jamais de poteau dans une allée. C'est une règle ferme. | Décidé |
 | Les rangées se calent donc sur les files de poteaux. | Décidé |
 | À l'endroit du poteau, les éléments sont moins profonds. | Décidé |
+| S'il reste moins de 0,15 de profondeur devant le poteau, l'emplacement est laissé sans meuble. | À confirmer |
+| Si aucun calage ne sort tous les poteaux des allées, la zone est refusée et le poteau gênant est montré. | À confirmer |
+| Un poteau proche du bord d'une zone y impose une rangée. L'allée passe alors en dehors, et l'outil le signale. | À confirmer |
 
 ## 5. Allées
 
@@ -78,6 +83,15 @@ Les largeurs se mesurent entre gondoles nues, porte-étiquettes non compris.
 | L'espace restant est réparti sur toutes les allées. | | Décidé |
 
 Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ». C'est compris comme une cible, et non comme un minimum.
+
+### Remplir une zone tracée à la main
+
+| Règle | État |
+| --- | --- |
+| On place d'abord le plus de rangées possible, puis on égalise les allées. Deux files de poteaux peuvent donc donner des allées un peu différentes de part et d'autre. | À confirmer |
+| La zone comprend une allée de chaque côté des rangées (réglable). Aux bouts, les rangées vont jusqu'au bord de la zone. | À confirmer |
+| Autour des murs intérieurs, des issues et des meubles fixes, on garde 1,80. | À confirmer |
+| Le long du contour, on garde 2,90 : 0,50 de gondole murale et 2,40 d'allée de pourtour. | À confirmer |
 
 ## 6. Zones du magasin
 

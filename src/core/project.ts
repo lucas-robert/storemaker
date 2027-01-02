@@ -1,4 +1,5 @@
 import { centre, polygonArea, type Pt, type Rect } from './geometry.ts';
+import type { Zone } from './layout/zones.ts';
 import type { Role } from './roles.ts';
 
 export type Kind = 'poteau' | 'issue' | 'fixe' | 'mur';
@@ -32,6 +33,8 @@ export interface Project {
   items: Item[];
   /** Éléments reconnus que l'utilisateur a retirés : une nouvelle lecture ne les ramène pas. */
   removed: Rect[];
+  /** Zones à remplir de gondoles. */
+  zones: Zone[];
 }
 
 export interface Doubt {
