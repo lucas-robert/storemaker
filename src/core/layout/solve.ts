@@ -35,6 +35,7 @@ function clearUntil(size: number, posts: Span[]): Int32Array {
 export interface Edge {
   /** Distance minimale entre le bord de la zone et la première rangée. */
   min: number;
+  want: number;
   /** Vrai si cette distance est une allée, qui prend sa part de l'espace restant. */
   aisle: boolean;
 }
@@ -52,19 +53,25 @@ export interface RowsProblem {
   minDepth: number;
 }
 
-/** Autant de rangées que possible, puis un élément sur chaque face devant les poteaux, puis des allées égales. */
+/**
+ * Choisit le nombre de rangées et leur place pour que les allées soient au plus près de la
+ * largeur visée, égales entre elles, en gardant si possible un élément sur chaque face devant les poteaux.
+ */
 export function placeRows(p: RowsProblem): number[] | null {
   // Une allée plus large que cela laisserait entrer une rangée de plus. Les rangées
   // palettes peuvent faire mentir ce raisonnement : on recommence alors sans limite.
-  return solveRows(p, 2 * p.gap(1).min + 160) ?? solveRows(p, p.size);
+  return solveRows(p, 2 * Math.max(p.gap(1).want, 220) + 160) ?? solveRows(p, p.size);
 }
+
+/** Poids d'un élément perdu devant un poteau, en cm² d'écart à la largeur visée. */
+const MISSING = 10000;
 
 function solveRows(p: RowsProblem, widest: number): number[] | null {
   const { size } = p;
   const clear = clearUntil(size, p.posts);
-  const edgeCost = (e: Edge, g: number) => (g - e.min) ** 2 * (e.aisle ? 1 : 50);
+  const edgeCost = (e: Edge, g: number) => (g - e.want) ** 2 * (e.aisle ? 1 : 50);
   const layers: Int32Array[] = [];
-  let best: { n: number; end: number } | null = null;
+  let best: { n: number; end: number; cost: number } | null = null;
   let prev: Float64Array | null = null;
 
   for (let n = 0; ; n++) {
@@ -82,8 +89,8 @@ function solveRows(p: RowsProblem, widest: number): number[] | null {
         if (q.to <= s || q.from >= s + depth) continue;
         k++;
         c += 0.5 * ((q.from + q.to) / 2 - (s + a)) ** 2;
-        if (q.from < s + a && q.from - s < p.minDepth) c += 1e6;
-        if (q.to > s + a && s + depth - q.to < p.minDepth) c += 1e6;
+        if (q.from < s + a && q.from - s < p.minDepth) c += MISSING;
+        if (q.to > s + a && s + depth - q.to < p.minDepth) c += MISSING;
       }
       return (own[s] = k ? c / k : 0);
     };
@@ -117,7 +124,7 @@ function solveRows(p: RowsProblem, widest: number): number[] | null {
         end = e;
       }
     }
-    if (end >= 0) best = { n, end };
+    if (end >= 0 && (!best || low < best.cost)) best = { n, end, cost: low };
     prev = cost;
   }
   if (!best) return null;

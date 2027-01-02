@@ -77,7 +77,7 @@ Les largeurs se mesurent entre gondoles nues, porte-étiquettes non compris.
 | Règle | Valeur | État |
 | --- | --- | --- |
 | Allée principale | 2,40 au moins (4 UP) | Décidé |
-| Allée secondaire | 1,80 au moins (3 UP) | Décidé |
+| Allée secondaire | 2,00 visés par défaut, réglables par zone ; 1,80 au moins (3 UP) | Décidé |
 | Allée de pourtour, devant les murales | 2,40 | Décidé |
 | Allée devant des palettes | 2,20 souhaités, 1,80 au moins | À confirmer |
 | L'espace restant est réparti sur toutes les allées. | | Décidé |
@@ -88,7 +88,7 @@ Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ».
 
 | Règle | État |
 | --- | --- |
-| On place d'abord le plus de rangées possible, puis on égalise les allées. Deux files de poteaux peuvent donc donner des allées un peu différentes de part et d'autre. | Décidé |
+| On choisit le nombre de rangées qui rapproche le plus les allées de la largeur visée, puis on les égalise. Cela remplace « le plus de rangées possible ». Deux files de poteaux peuvent donc donner des allées un peu différentes de part et d'autre. | Décidé |
 | La zone comprend une allée de chaque côté des rangées (réglable). Aux bouts, les rangées vont jusqu'au bord de la zone. | À confirmer |
 | Autour des murs intérieurs, des issues et des meubles fixes, on garde 1,80. | Décidé |
 | Le long du contour, on garde 2,90 : 0,50 de gondole murale et 2,40 d'allée de pourtour. Si l'utilisateur refuse les murales, on garde 2,40. | À confirmer |
@@ -114,9 +114,9 @@ Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ».
 | Place | dans l'allée centrale | Décidé |
 | Taille d'un plot | 1,60 × 3,60 (6 palettes) | Décidé |
 | Entre deux plots, en profondeur | 1,40 au moins | Décidé |
-| Passage de gauche à droite | 2,00 au moins de chaque côté de chaque plot | À confirmer |
+| Passage libre en continu dans l'allée centrale, autour des plots | 2,40 au moins | Décidé |
 
-Les 2 m sont confirmés. « De chaque côté de chaque plot » est la lecture retenue, à confirmer.
+Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant.
 
 ## 8. Gondoles murales
 

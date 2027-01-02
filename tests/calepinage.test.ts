@@ -24,7 +24,7 @@ function check(z: LayoutInput, l: Layout) {
   expect(l.pieces.filter((p) => p.x0 < 0 || p.y0 < 0 || p.x1 > z.length || p.y1 > z.width)).toEqual([]);
   expect(l.pieces.filter((p) => [...z.posts, ...around].some((q) => meet(p, q)))).toEqual([]);
   expect(l.pieces.filter((p, i) => l.pieces.some((q, j) => j > i && meet(p, q)))).toEqual([]);
-  for (const w of widths(l)) expect(w).toBeGreaterThanOrEqual(z.aisle);
+  for (const w of widths(l)) expect(w).toBeGreaterThanOrEqual(RULES.aisle);
   for (const c of l.crossings) expect(c.to - c.from).toBeGreaterThanOrEqual(z.cross);
   for (const r of l.rows) {
     for (const run of r.runs) expect((run.x1 - run.x0 - 100) / 133).toBeLessThanOrEqual(15);
@@ -50,6 +50,21 @@ describe('calepinage sans poteau', () => {
   it('partage l’espace restant entre toutes les allées, bords compris', () => {
     const all = [l.rows[0].from, ...widths(l), 4500 - l.rows[14].from - 100];
     expect(Math.max(...all) - Math.min(...all)).toBeLessThanOrEqual(1);
+  });
+
+  it('vise 2,00 m quand on le demande, et s’en approche au mieux', () => {
+    const t = layOut(zone(30, 45, { aisle: 200 }));
+    expect(t.rows).toHaveLength(14);
+    for (const w of widths(t)) expect(Math.abs(w - 207)).toBeLessThanOrEqual(1);
+    const mean = (aisle: number) => { const w = widths(layOut(zone(30, 45, { aisle }))); return w.reduce((a, b) => a + b, 0) / w.length; };
+    for (const aim of [180, 200, 220, 240, 260, 300]) expect(Math.abs(mean(aim) - aim)).toBeLessThan(20);
+  });
+
+  it('ne descend jamais sous 1,80 m, même quand les poteaux serrent', () => {
+    const posts = [4, 15, 26, 37].map((y) => post(5, y));
+    const t = layOut(zone(20, 42, { posts, aisle: 200 }));
+    expect(reds(t)).toEqual([]);
+    expect(Math.min(...widths(t))).toBeGreaterThanOrEqual(180);
   });
 
   it('ne dépasse jamais 15 éléments par face', () => {
@@ -226,6 +241,7 @@ describe('zones du projet', () => {
   it('ne descend pas sous les largeurs minimales', () => {
     const { project, id } = newZone(ok, rect, 'vertical');
     expect(editZone(project, id, { aisle: 100, cross: 200 }).zones[0]).toMatchObject({ aisle: 180, cross: 240 });
+    expect(project.zones[0].aisle).toBe(200);
   });
 
   it('ne superpose pas deux zones : la seconde laisse un passage autour de la première', () => {
