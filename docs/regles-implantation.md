@@ -38,7 +38,7 @@ Les longueurs sont en mètres. Quand une règle change, elle change ici en même
 | Éléments par face avant une allée transversale | 15 au plus | Décidé |
 | Toutes les profondeurs d'élément sont possibles. | | Décidé |
 | Des éléments moins larges peuvent combler la fin d'une rangée. | | Décidé |
-| Largeurs de ces éléments | 1,00 et 0,66 | À confirmer |
+| Largeurs de ces éléments | 1,00 et 0,66 | Décidé |
 | Un bout de rangée isolé compte au moins 2 éléments par face. | | À confirmer |
 
 ### Têtes de gondole
@@ -88,9 +88,9 @@ Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ».
 
 | Règle | État |
 | --- | --- |
-| On place d'abord le plus de rangées possible, puis on égalise les allées. Deux files de poteaux peuvent donc donner des allées un peu différentes de part et d'autre. | À confirmer |
+| On place d'abord le plus de rangées possible, puis on égalise les allées. Deux files de poteaux peuvent donc donner des allées un peu différentes de part et d'autre. | Décidé |
 | La zone comprend une allée de chaque côté des rangées (réglable). Aux bouts, les rangées vont jusqu'au bord de la zone. | À confirmer |
-| Autour des murs intérieurs, des issues et des meubles fixes, on garde 1,80. | À confirmer |
+| Autour des murs intérieurs, des issues et des meubles fixes, on garde 1,80. | Décidé |
 | Le long du contour, on garde 2,90 : 0,50 de gondole murale et 2,40 d'allée de pourtour. | À confirmer |
 
 ## 6. Zones du magasin
