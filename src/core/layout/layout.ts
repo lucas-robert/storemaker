@@ -11,6 +11,9 @@ export const RULES = {
   head: 50,
   mostPerFace: 15,
   aisle: 180,
+  /** Largeur visée par défaut, et la plus grande que l'on peut demander. */
+  targetAisle: 200,
+  widestTarget: 300,
   palletAisle: 220,
   cross: 240,
   /** Gondole murale et allée de pourtour. */
@@ -44,6 +47,7 @@ export interface LayoutInput {
   setback: number;
   /** Contour de la surface de vente ; vide s'il n'y a pas à en tenir compte. */
   outline: Pt[];
+  /** Largeur d'allée visée ; le plancher reste celui des règles. */
   aisle: number;
   cross: number;
   /** Vrai si la zone comprend une allée de chaque côté. */
@@ -152,7 +156,7 @@ export function layOut(z: LayoutInput): Layout {
   // Un poteau collé à un mur ou à un meuble fixe ne peut pas être dans une rangée : il ne cale rien.
   const held = posts.filter(free);
   const faces = (n: number): [number, number] => [pallet(n, 'a') ? RULES.palletFace : RULES.face, pallet(n, 'b') ? RULES.palletFace : RULES.face];
-  const side = (at: number, relaxed: boolean): Edge => ({ min: z.sides && !relaxed ? Math.max(at, z.aisle) : at, aisle: z.sides });
+  const side = (at: number, relaxed: boolean): Edge => ({ min: z.sides && !relaxed ? Math.max(at, RULES.aisle) : at, want: z.sides && !relaxed ? Math.max(at, z.aisle) : at, aisle: z.sides });
   const rowsFor = (list: Rect[], left: boolean, right: boolean) =>
     placeRows({
       size: width,
@@ -160,11 +164,11 @@ export function layOut(z: LayoutInput): Layout {
       start: side(rowsIn[0], left),
       end: side(width - rowsIn[1], right),
       faces,
-      gap: (n) => ({ min: z.aisle, want: pallet(n - 1, 'b') || pallet(n, 'a') ? Math.max(z.aisle, RULES.palletAisle) : z.aisle }),
+      gap: (n) => ({ min: RULES.aisle, want: pallet(n - 1, 'b') || pallet(n, 'a') ? Math.max(z.aisle, RULES.palletAisle) : z.aisle }),
       minDepth: RULES.minDepth,
     });
 
-  const needed = (z.sides ? Math.max(rowsIn[0], z.aisle) + Math.max(width - rowsIn[1], z.aisle) : rowsIn[0] + width - rowsIn[1]) + faces(0)[0] + faces(0)[1];
+  const needed = (z.sides ? Math.max(rowsIn[0], RULES.aisle) + Math.max(width - rowsIn[1], RULES.aisle) : rowsIn[0] + width - rowsIn[1]) + faces(0)[0] + faces(0)[1];
   if (width < needed) return refuse(`Zone trop étroite : il faut au moins ${m(needed)} m en travers des rangées, elle en fait ${m(width)}.`);
   // Un poteau tout près du bord oblige à y mettre une rangée : l'allée passe alors en dehors de la zone.
   const tries: [boolean, boolean][] = z.sides && held.length ? [[false, false], [true, false], [false, true], [true, true]] : [[false, false]];
@@ -229,7 +233,7 @@ export function layOut(z: LayoutInput): Layout {
     warn('rouge', `${many(out.exposed.length, 'poteau reste', 'poteaux restent')} hors des rangées, trop près d’un mur, d’un meuble fixe ou du bout de la zone. Ajuste la zone autour.`);
   const last = out.rows[out.rows.length - 1];
   const edges = [starts[0], width - last.from - last.faces[0] - last.faces[1]];
-  if (z.sides) for (const [i, e] of edges.entries()) if (e < z.aisle) warn('orange', `Un poteau impose une rangée à ${m(e)} m du bord de la zone (${i ? 'dernière' : 'première'} rangée). Garde ${m(z.aisle - e)} m libres à côté.`);
+  if (z.sides) for (const [i, e] of edges.entries()) if (e < RULES.aisle) warn('orange', `Un poteau impose une rangée à ${m(e)} m du bord de la zone (${i ? 'dernière' : 'première'} rangée). Garde ${m(RULES.aisle - e)} m libres à côté.`);
   const tight = out.aisles.filter((a, i) => a.to - a.from < RULES.palletAisle && (pallet(i, 'b') || pallet(i + 1, 'a')));
   if (tight.length) warn('orange', `${many(tight.length, 'allée devant palettes fait', 'allées devant palettes font')} moins de ${m(RULES.palletAisle)} m (${m(Math.min(...tight.map((a) => a.to - a.from)))} m au plus étroit).`);
   if (trimmed) warn('orange', 'Des rangées sont raccourcies ou retirées autour des murs, des issues, des meubles fixes, de l’allée centrale ou des gondoles voisines.');

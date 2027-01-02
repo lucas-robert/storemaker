@@ -98,3 +98,6 @@ aside { display: flex; flex-direction: column; gap: 14px; padding: 16px; overflo
 .pick span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .soft { flex: none; }
 .pick[aria-pressed='true'] .soft { color: #fff; }
+.slider { display: grid; gap: 4px; }
+.slider output { font-weight: 700; }
+.slider input { width: 100%; accent-color: var(--blue); }

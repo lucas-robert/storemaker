@@ -14,7 +14,7 @@ export interface Zone extends Rect {
   name: string;
   kind: ZoneKind;
   direction: Direction;
-  /** Largeurs d'allées, en centimètres. */
+  /** Largeur visée entre les rangées et minimum des allées transversales, en centimètres. */
   aisle: number;
   cross: number;
   sides: boolean;
@@ -41,7 +41,7 @@ function freeName(p: Project, kind: ZoneKind): string {
 
 export function newZone(p: Project, r: Rect, direction: Direction, kind: ZoneKind = 'gondoles'): { project: Project; id: string } {
   const id = `z${p.zones.reduce((n, z) => Math.max(n, Number(z.id.slice(1)) || 0), 0) + 1}`;
-  const zone: Zone = { ...ordered(r), id, name: freeName(p, kind), kind, direction, aisle: RULES.aisle, cross: RULES.cross, sides: true, pallets: [] };
+  const zone: Zone = { ...ordered(r), id, name: freeName(p, kind), kind, direction, aisle: RULES.targetAisle, cross: RULES.cross, sides: true, pallets: [] };
   return { id, project: { ...p, zones: [...p.zones, zone] } };
 }
 
@@ -57,7 +57,7 @@ export function editZone(p: Project, id: string, v: Partial<Omit<Zone, 'id'>>): 
       // Un nom donné d'office suit le type ; un nom choisi reste.
       if (v.kind && v.kind !== z.kind && /^(Zone|Allée centrale)( \d+)?$/.test(z.name)) next.name = freeName(p, v.kind);
       next.name = next.name.trim() || z.name;
-      return { ...next, ...ordered(next), aisle: Math.max(RULES.aisle, Math.round(next.aisle)), cross: Math.max(RULES.cross, Math.round(next.cross)) };
+      return { ...next, ...ordered(next), aisle: Math.min(RULES.widestTarget, Math.max(RULES.aisle, Math.round(next.aisle))), cross: Math.max(RULES.cross, Math.round(next.cross)) };
     }),
   };
 }

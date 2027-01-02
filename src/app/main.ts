@@ -4,7 +4,7 @@ import {
   type Doubt, type Item, type Kind, type Project,
 } from '../core/project.ts';
 import { exitWidth } from '../core/detect/exits.ts';
-import type { Side } from '../core/layout/layout.ts';
+import { RULES, type Side } from '../core/layout/layout.ts';
 import { editZone, faceKey, newZone, plantAll, removeZone, tally, type Direction, type Tally, type Zone, type ZoneKind } from '../core/layout/zones.ts';
 import { plantWalls, type Keep, type WallPiece } from '../core/layout/walls.ts';
 import { ROLES, SHOWN, type Role } from '../core/roles.ts';
@@ -662,12 +662,21 @@ function legend() {
 function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
   const t = tally(layout);
   const set = (v: Partial<Omit<Zone, 'id'>>) => change(editZone(project!, z.id, v));
-  const width = (id: string, label: string, value: number, key: 'aisle' | 'cross') =>
+  const width = (id: string, label: string, value: number, key: 'cross') =>
     el('label', { className: 'field' }, label, el('input', { type: 'text', id, size: 6, inputMode: 'decimal', defaultValue: fr(value / 100), onchange: (e: Event) => {
       const v = num((e.target as HTMLInputElement).value);
       // Redessiner tout de suite avalerait le clic qui a fait quitter le champ.
       setTimeout(() => (v > 0 && v < 20 ? set({ [key]: v * 100 }) : render()), 150);
     } }));
+  const aim = () => {
+    const shownAs = (v: number) => `${fr(v / 100)} m`;
+    const value = el('output', { id: 'allee-valeur' }, shownAs(z.aisle));
+    return el('label', { className: 'slider' }, el('span', {}, 'Allées visées entre rangées ', value), el('input', {
+      type: 'range', id: 'allee', min: String(RULES.aisle), max: String(RULES.widestTarget), step: '5', defaultValue: String(z.aisle),
+      oninput: (e: Event) => { value.textContent = shownAs(Number((e.target as HTMLInputElement).value)); },
+      onchange: (e: Event) => set({ aisle: Number((e.target as HTMLInputElement).value) }),
+    }));
+  };
   const way = (d: Direction, label: string) => el('button', { ariaPressed: String(z.direction === d), onclick: () => z.direction !== d && set({ direction: d, pallets: [] }) }, label);
   const names: [Side, string][] = z.direction === 'vertical' ? [['a', 'gauche'], ['b', 'droite']] : [['a', 'haut'], ['b', 'bas']];
   const range = (list: { from: number; to: number }[]) => {
@@ -690,9 +699,9 @@ function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
     layout.crossings.length ? el('p', { className: 'soft' }, `${layout.crossings.length > 1 ? 'Allées transversales' : 'Allée transversale'} : ${range(layout.crossings)}.`) : null,
     ...(z.kind === 'allee' ? [el('p', { className: 'soft' }, 'Aucune gondole n’y est posée.')] : [
       el('div', { className: 'row', role: 'group', ariaLabel: 'Sens des rangées' }, 'Rangées', way('horizontal', 'Horizontales'), way('vertical', 'Verticales')),
-      width('allee', 'Allée entre rangées, mini (m)', z.aisle, 'aisle'),
+      aim(),
       width('traverse', 'Allée transversale, mini (m)', z.cross, 'cross'),
-      el('p', { className: 'soft' }, 'Jamais moins de 1,80 m et 2,40 m. L’espace restant élargit les allées.'),
+      el('p', { className: 'soft' }, 'L’outil choisit le nombre de rangées qui s’approche le plus de la largeur visée. Jamais moins de 1,80 m entre rangées, ni de 2,40 m en travers.'),
       el('label', { className: 'check' }, el('input', { type: 'checkbox', id: 'bords', checked: z.sides, onchange: () => set({ sides: !z.sides }) }), 'La zone comprend une allée de chaque côté'),
       layout.rows.length
         ? el(
