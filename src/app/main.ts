@@ -7,6 +7,7 @@ import { exitWidth } from '../core/detect/exits.ts';
 import { RULES, type Side } from '../core/layout/layout.ts';
 import { editZone, faceKey, headsByZone, newZone, plantAll, removeZone, tally, type Direction, type Tally, type Zone, type ZoneKind } from '../core/layout/zones.ts';
 import { proposeAisle } from '../core/layout/central.ts';
+import { findDeadEnds } from '../core/layout/deadends.ts';
 import { plantWalls, type Keep, type WallPiece } from '../core/layout/walls.ts';
 import { ROLES, SHOWN, type Role } from '../core/roles.ts';
 import type { Layer } from '../core/scene.ts';
@@ -96,7 +97,7 @@ async function createZone(r: Rect, kind: ZoneKind) {
 }
 
 let shownFor: Project | null = null;
-let shownNow: Planting = { zones: [], walls: [], draft: false };
+let shownNow: Planting = { zones: [], walls: [], deadEnds: new Map(), draft: false };
 /** Portes et RIA lus sur le plan, le temps que l'utilisateur réponde pour les murs. */
 let keeps: Keep[] = [];
 
@@ -104,9 +105,11 @@ let keeps: Keep[] = [];
 function planting(p: Project): Planting {
   if (shownFor !== p) {
     const done = plantAll(p);
+    const walls = plantWalls(p, p.walls ?? { on: true, keep: keeps, skip: [] });
     shownNow = {
       zones: p.zones.flatMap((zone) => (done.has(zone.id) ? [{ zone, planted: done.get(zone.id)! }] : [])),
-      walls: plantWalls(p, p.walls ?? { on: true, keep: keeps, skip: [] }),
+      walls,
+      deadEnds: findDeadEnds(p, done, walls),
       draft: !p.walls,
     };
     shownFor = p;
@@ -645,7 +648,7 @@ function placeCentral(r: Rect) {
 }
 
 function plantPanel(p: Project) {
-  const { zones, walls, draft } = planting(p);
+  const { zones, walls, deadEnds, draft } = planting(p);
   if (draft) return wallQuestion(walls);
   const now = zones.find((z) => z.zone.id === selected);
   const shelves = zones.filter((z) => z.zone.kind === 'gondoles');
@@ -667,10 +670,10 @@ function plantPanel(p: Project) {
     el('h3', {}, '2. Les zones de gondoles'),
     el('p', { className: 'soft' }, 'Trace un rectangle : il se remplit. Les rangées vont d’un bout à l’autre, arrête-le donc au bord des allées.'),
     el('button', { className: hasCentral ? 'main' : '', ariaPressed: String(tool === 'zone'), onclick: () => setTool('zone') }, tool === 'zone' ? 'Dessine la zone sur le plan' : 'Tracer une zone'),
-    now ? zoneCard(now) : null,
+    now ? zoneCard(now, deadEnds.get(now.zone.id)?.length ?? 0) : null,
     zones.length
       ? el('div', {}, el('h3', {}, 'Zones'), el('ul', { className: 'list' }, ...zones.map(({ zone, planted }) =>
-          el('li', {}, el('button', { className: 'pick', ariaPressed: String(zone.id === selected), onclick: () => { selected = zone.id === selected ? null : zone.id; render(); } }, el('span', {}, zone.name), el('span', { className: 'soft' }, zone.kind !== 'gondoles' ? 'allée' : count(tally(planted.layout).elements, 'élément')))))))
+          el('li', {}, el('button', { className: 'pick', ariaPressed: String(zone.id === selected), onclick: () => { selected = zone.id === selected ? null : zone.id; render(); } }, el('span', {}, zone.name), el('span', { className: 'soft' }, deadEnds.has(zone.id) ? 'cul-de-sac' : zone.kind !== 'gondoles' ? 'allée' : count(tally(planted.layout).elements, 'élément')))))))
       : null,
     wallCard(p, walls),
     shelves.length
@@ -686,7 +689,7 @@ function legend() {
   return el('ul', { className: 'legend', ariaLabel: 'Légende' }, line('element', 'Élément'), line('tete', 'Tête de gondole'), line('palette', 'Palettes, 80 cm'), line('mural', 'Gondole murale'), line('creux', 'Moins profond, devant un poteau'), line('habillage', 'Habillage de poteau'));
 }
 
-function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
+function zoneCard({ zone: z, planted: { layout } }: ShownZone, dead: number) {
   const t = tally(layout);
   const set = (v: Partial<Omit<Zone, 'id'>>) => change(editZone(project!, z.id, v));
   const width = (id: string, label: string, value: number, key: 'cross') =>
@@ -720,6 +723,7 @@ function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
     el('label', { className: 'field' }, 'Type', el('select', { id: 'type-zone', onchange: (e: Event) => set({ kind: (e.target as HTMLSelectElement).value as ZoneKind }) },
       el('option', { value: 'gondoles', selected: z.kind === 'gondoles' }, 'Gondoles'), el('option', { value: 'allee', selected: z.kind === 'allee' }, 'Allée centrale'), el('option', { value: 'principale', selected: z.kind === 'principale' }, 'Allée principale'))),
     el('p', { className: 'soft' }, `${fr((z.x1 - z.x0) * project!.scale, 1)} × ${fr((z.y1 - z.y0) * project!.scale, 1)} m`),
+    dead ? el('p', { className: 'notice red', role: 'status' }, `${count(dead, 'allée')} en cul-de-sac, avec un sens interdit sur le plan. Ouvre un passage à l’autre bout.`) : null,
     ...layout.notices.map((n) => el('p', { className: n.level === 'rouge' ? 'notice red' : 'notice', role: 'status' }, n.text)),
     ...(t.elements ? summary(t) : []),
     layout.aisles.length ? el('p', { className: 'soft' }, `Allées entre rangées : ${range(layout.aisles)}.`) : null,

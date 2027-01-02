@@ -106,7 +106,7 @@ Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ».
 | --- | --- |
 | L'entrée se fait par une allée centrale de 12 m de large. | Décidé |
 | L'outil repère l'entrée sur le plan pour placer l'allée centrale. L'entrée trouvée est signalée en rouge, à valider. | Décidé |
-| L'allée centrale proposée va de l'entrée au pourtour d'en face, et glisse de côté pour éviter les poteaux. | À confirmer |
+| L'allée centrale proposée va de l'entrée au pourtour d'en face, et glisse de côté pour éviter les poteaux. Si leurs files sont trop serrées pour 12 m, elle perd jusqu'à 1 m. | À confirmer |
 | L'utilisateur trace les allées principales avant de remplir les zones. Elles font au moins 2,40 et restent libres. | Décidé |
 | Non alimentaire à droite, alimentaire à gauche, frais au fond à gauche. | Décidé |
 | Hygiène, entretien, papier et animalerie vont à droite, avec le non alimentaire. | Décidé |
@@ -142,6 +142,9 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | --- | --- |
 | L'implantation part d'un nombre d'éléments de gondole par famille. | Décidé |
 | Les éléments muraux sont compris dans ce total. | Décidé |
+| Le vrac se déclare comme une famille à part, avec son propre nombre d'éléments (étape 4). | Décidé |
+| Ordre des familles, de l'entrée vers le fond, à droite en entrant : textile, bazar, DPH (étape 4). | Décidé |
+| Ordre des familles, de l'entrée vers le fond, à gauche en entrant : liquides, épicerie, frais (étape 4). | Décidé |
 | Les têtes de gondole (TG) servent à la promo : elles ne comptent pas dans les familles. Le décompte les donne par univers (« 12 TG Épicerie, 8 TG DPH »), d'après le nom des zones. | Décidé |
 
 ## 10. Retouches à la main
@@ -158,6 +161,7 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | Règle | État |
 | --- | --- |
 | Deux niveaux, rouge et orange. Les alertes ne bloquent rien et leurs seuils sont réglables. | À confirmer |
+| Une allée en cul-de-sac est signalée en rouge. | Décidé |
 | Distance maximale à parcourir jusqu'à une issue : 50 m avec le choix entre plusieurs issues, 30 m en cul-de-sac. | À confirmer |
 
 Le principe des alertes a été proposé sans objection de Lucas, mais pas validé point par point.

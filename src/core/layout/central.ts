@@ -4,7 +4,8 @@ import { meet, RULES } from './layout.ts';
 
 /**
  * Allée centrale proposée : 12 m de large face à l'entrée, du contour jusqu'au pourtour d'en face.
- * Elle glisse de côté pour éviter les poteaux, tant que l'entrée y débouche. Unités de page.
+ * Elle glisse de côté pour éviter les poteaux, tant que l'entrée y débouche, et perd jusqu'à
+ * 1 m de large quand les files de poteaux sont trop serrées pour 12 m. Unités de page.
  */
 export function proposeAisle(p: Project): Rect | null {
   const entry = p.items.find((i) => i.kind === 'entree' && !i.doubt);
@@ -32,19 +33,20 @@ export function proposeAisle(p: Project): Rect | null {
   if ((far - from) * into < 5 * u) return null;
 
   const half = (RULES.centralAisle / 200) * u;
-  const box = (side: number): Rect => {
+  const box = (side: number, half: number): Rect => {
     const p0 = at(Math.min(from, far), side - half), p1 = at(Math.max(from, far), side + half);
     return { x0: p0.x, y0: p0.y, x1: p1.x, y1: p1.y };
   };
   const posts = p.items.filter((i) => i.kind === 'poteau');
   const walls = p.items.filter((i) => i.kind === 'mur' || i.kind === 'fixe');
-  let best = box(mid), low = Infinity;
+  let best = box(mid, half), low = Infinity;
   // L'entrée garde au moins 1,50 m de part et d'autre de son milieu.
-  for (let s = 0; s <= half - 1.5 * u; s += 0.05 * u)
-    for (const side of s ? [mid - s, mid + s] : [mid]) {
-      const r = box(side);
-      const cost = 100 * posts.filter((q) => meet(q, r)).length + 10 * walls.filter((q) => meet(q, r)).length + s / u;
-      if (cost < low) [low, best] = [cost, r];
-    }
+  for (let cut = 0; cut <= 0.5 * u; cut += 0.025 * u)
+    for (let s = 0; s <= half - 1.5 * u; s += 0.05 * u)
+      for (const side of s ? [mid - s, mid + s] : [mid]) {
+        const r = box(side, half - cut);
+        const cost = 100 * posts.filter((q) => meet(q, r)).length + 10 * walls.filter((q) => meet(q, r)).length + (40 * cut + s) / u;
+        if (cost < low) [low, best] = [cost, r];
+      }
   return best;
 }
