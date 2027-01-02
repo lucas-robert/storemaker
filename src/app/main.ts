@@ -5,7 +5,8 @@ import {
 } from '../core/project.ts';
 import { exitWidth } from '../core/detect/exits.ts';
 import { RULES, type Side } from '../core/layout/layout.ts';
-import { editZone, faceKey, newZone, plantAll, removeZone, tally, type Direction, type Tally, type Zone, type ZoneKind } from '../core/layout/zones.ts';
+import { editZone, faceKey, headsByZone, newZone, plantAll, removeZone, tally, type Direction, type Tally, type Zone, type ZoneKind } from '../core/layout/zones.ts';
+import { proposeAisle } from '../core/layout/central.ts';
 import { plantWalls, type Keep, type WallPiece } from '../core/layout/walls.ts';
 import { ROLES, SHOWN, type Role } from '../core/roles.ts';
 import type { Layer } from '../core/scene.ts';
@@ -57,7 +58,7 @@ const view = new PlanView({
   },
   place: (id, r) => change(project!.zones.some((z) => z.id === id) ? editZone(project!, id, r) : place(project!, id, r)),
   create(kind, r) {
-    if (kind === 'zone' || kind === 'allee') return void createZone(ordered(r), kind === 'allee' ? 'allee' : 'gondoles');
+    if (kind === 'zone' || kind === 'allee' || kind === 'principale') return void createZone(ordered(r), kind === 'zone' ? 'gondoles' : kind);
     const made = add(project!, { ...r, ...ordered(r), kind, name: '', up: kind === 'issue' ? 2 : null });
     selected = made.id;
     tool = 'choisir';
@@ -468,6 +469,7 @@ function layersPanel(p: Project) {
 const VERBS: Partial<Record<Doubt['kind'], [string, string]>> = {
   poteau: ['Il existe', 'Supprimer'],
   issue: ['Confirmer', 'Supprimer'],
+  entree: ['C’est l’entrée', 'Supprimer'],
   mur: ['C’est un mur', 'Supprimer'],
   fixe: ['Reste', 'Ne reste pas'],
 };
@@ -523,7 +525,7 @@ function checkPanel(p: Project) {
   ];
 }
 
-const SINGULAR: Record<Kind, string> = { poteau: 'Poteau', issue: 'Issue', fixe: 'Meuble fixe', mur: 'Mur' };
+const SINGULAR: Record<Kind, string> = { poteau: 'Poteau', issue: 'Issue', entree: 'Entrée du magasin', fixe: 'Meuble fixe', mur: 'Mur' };
 
 /** Fiche de l'élément choisi sur le plan. */
 function details(p: Project) {
@@ -565,8 +567,8 @@ function details(p: Project) {
         })
       : null,
     item.kind === 'issue' && item.up ? el('p', { className: 'soft' }, `Soit ${fr(exitWidth(item.up))} m de passage.`) : null,
-    item.kind !== 'issue' ? size('largeur', 'Largeur (m)', w, (v, i) => ({ x0: (i.x0 + i.x1 - v) / 2, x1: (i.x0 + i.x1 + v) / 2, y0: i.y0, y1: i.y1 })) : null,
-    item.kind !== 'issue' ? size('hauteur', 'Hauteur sur le plan (m)', h, (v, i) => ({ x0: i.x0, x1: i.x1, y0: (i.y0 + i.y1 - v) / 2, y1: (i.y0 + i.y1 + v) / 2 })) : null,
+    item.kind !== 'issue' && item.kind !== 'entree' ? size('largeur', 'Largeur (m)', w, (v, i) => ({ x0: (i.x0 + i.x1 - v) / 2, x1: (i.x0 + i.x1 + v) / 2, y0: i.y0, y1: i.y1 })) : null,
+    item.kind !== 'issue' && item.kind !== 'entree' ? size('hauteur', 'Hauteur sur le plan (m)', h, (v, i) => ({ x0: i.x0, x1: i.x1, y0: (i.y0 + i.y1 - v) / 2, y1: (i.y0 + i.y1 + v) / 2 })) : null,
     el('p', { className: 'soft' }, 'Glisse-le sur le plan pour corriger sa position.'),
     el(
       'div',
@@ -587,7 +589,7 @@ function summary(t: Tally) {
   ].filter(Boolean);
   return [
     el('p', {}, el('b', {}, `${count(t.elements, 'élément')}, ${count(t.heads, 'tête')}`), `, ${count(t.rows, 'rangée')}`),
-    t.dropped ? el('p', { className: 'soft' }, `${count(t.dropped, 'emplacement')} sans meuble, faute de profondeur devant un poteau.`) : null,
+    t.dropped ? el('p', { className: 'soft' }, `${count(t.dropped, 'habillage')} de poteau, là où il reste moins de 20 cm.`) : null,
     extra.length ? el('p', { className: 'soft' }, `Dont ${extra.join(', ')}.`) : null,
   ];
 }
@@ -630,6 +632,12 @@ function wallCard(p: Project, walls: WallPiece[]) {
   );
 }
 
+function placeCentral(r: Rect) {
+  const made = newZone(project!, r, 'vertical', 'allee');
+  selected = made.id;
+  change(made.project);
+}
+
 function plantPanel(p: Project) {
   const { zones, walls, draft } = planting(p);
   if (draft) return wallQuestion(walls);
@@ -637,19 +645,30 @@ function plantPanel(p: Project) {
   const shelves = zones.filter((z) => z.zone.kind === 'gondoles');
   const sums = shelves.map((z) => tally(z.planted.layout));
   const total = sums.reduce((a, t) => ({ rows: a.rows + t.rows, elements: a.elements + t.elements, heads: a.heads + t.heads, cut: a.cut + t.cut, dropped: a.dropped + t.dropped, narrow: a.narrow + t.narrow, pallets: a.pallets + t.pallets }), { rows: 0, elements: 0, heads: 0, cut: 0, dropped: 0, narrow: 0, pallets: 0 });
+  const hasCentral = p.zones.some((z) => z.kind === 'allee');
+  const spot = hasCentral ? null : proposeAisle(p);
+  const draw = (id: 'allee' | 'principale', label: string) => el('button', { ariaPressed: String(tool === id), onclick: () => setTool(id) }, tool === id ? 'Dessine-la sur le plan' : `Tracer : ${label.toLowerCase()}`);
   return [
     el('h2', {}, 'Implanter'),
-    el('p', {}, 'Trace un rectangle sur le plan : il se remplit de gondoles. Les rangées vont d’un bout à l’autre de la zone, arrête-la donc au bord des allées qui l’entourent.'),
-    el('button', { className: 'main', ariaPressed: String(tool === 'zone'), onclick: () => setTool('zone') }, tool === 'zone' ? 'Dessine la zone sur le plan' : 'Tracer une zone'),
-    el('button', { ariaPressed: String(tool === 'allee'), onclick: () => setTool('allee') }, tool === 'allee' ? 'Dessine l’allée sur le plan' : 'Tracer l’allée centrale'),
+    el('h3', {}, '1. Les allées'),
+    el('p', { className: 'soft' }, 'Trace d’abord l’allée centrale et les allées principales qui relient les sorties. Les gondoles les laisseront libres.'),
+    hasCentral
+      ? null
+      : spot
+        ? el('button', { className: 'main', onclick: () => placeCentral(spot) }, 'Placer l’allée centrale face à l’entrée')
+        : el('p', { className: 'notice' }, p.items.some((i) => i.kind === 'entree') ? 'Aucune allée centrale ne tient face à l’entrée : trace-la à la main.' : 'L’entrée du magasin n’est pas placée. Ajoute-la à l’étape 3 pour que l’outil propose l’allée centrale.'),
+    el('div', { className: 'row' }, draw('principale', 'Allée principale'), draw('allee', 'Allée centrale')),
+    el('h3', {}, '2. Les zones de gondoles'),
+    el('p', { className: 'soft' }, 'Trace un rectangle : il se remplit. Les rangées vont d’un bout à l’autre, arrête-le donc au bord des allées.'),
+    el('button', { className: hasCentral ? 'main' : '', ariaPressed: String(tool === 'zone'), onclick: () => setTool('zone') }, tool === 'zone' ? 'Dessine la zone sur le plan' : 'Tracer une zone'),
     now ? zoneCard(now) : null,
     zones.length
       ? el('div', {}, el('h3', {}, 'Zones'), el('ul', { className: 'list' }, ...zones.map(({ zone, planted }) =>
-          el('li', {}, el('button', { className: 'pick', ariaPressed: String(zone.id === selected), onclick: () => { selected = zone.id === selected ? null : zone.id; render(); } }, el('span', {}, zone.name), el('span', { className: 'soft' }, zone.kind === 'allee' ? 'allée centrale' : count(tally(planted.layout).elements, 'élément')))))))
+          el('li', {}, el('button', { className: 'pick', ariaPressed: String(zone.id === selected), onclick: () => { selected = zone.id === selected ? null : zone.id; render(); } }, el('span', {}, zone.name), el('span', { className: 'soft' }, zone.kind !== 'gondoles' ? 'allée' : count(tally(planted.layout).elements, 'élément')))))))
       : null,
     wallCard(p, walls),
-    shelves.length > 1 || (shelves.length && walls.length)
-      ? el('div', { className: 'card' }, el('h3', {}, 'Total'), ...summary(total), walls.length ? el('p', {}, `Avec les murs : ${count(total.elements + walls.length, 'élément')}.`) : null)
+    shelves.length
+      ? el('div', { className: 'card' }, el('h3', {}, 'Total'), ...summary(total), el('p', {}, `Têtes de gondole, hors total des familles : ${headsByZone(p, new Map(zones.map((z) => [z.zone.id, z.planted]))).map((h) => `${h.heads} TG ${h.name}`).join(', ')}.`), walls.length ? el('p', {}, `Avec les murs : ${count(total.elements + walls.length, 'élément')}.`) : null)
       : null,
     shelves.length ? legend() : null,
     el('button', { onclick: () => void exportPlan() }, 'Exporter le plan et ses zones'),
@@ -658,7 +677,7 @@ function plantPanel(p: Project) {
 
 function legend() {
   const line = (name: string, text: string) => el('li', {}, el('span', { className: `swatch ${name}` }), text);
-  return el('ul', { className: 'legend', ariaLabel: 'Légende' }, line('element', 'Élément'), line('tete', 'Tête de gondole'), line('palette', 'Palettes, 80 cm'), line('mural', 'Gondole murale'), line('creux', 'Moins profond, devant un poteau'));
+  return el('ul', { className: 'legend', ariaLabel: 'Légende' }, line('element', 'Élément'), line('tete', 'Tête de gondole'), line('palette', 'Palettes, 80 cm'), line('mural', 'Gondole murale'), line('creux', 'Moins profond, devant un poteau'), line('habillage', 'Habillage de poteau'));
 }
 
 function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
@@ -693,13 +712,13 @@ function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
       setTimeout(() => set({ name }), 150);
     } })),
     el('label', { className: 'field' }, 'Type', el('select', { id: 'type-zone', onchange: (e: Event) => set({ kind: (e.target as HTMLSelectElement).value as ZoneKind }) },
-      el('option', { value: 'gondoles', selected: z.kind === 'gondoles' }, 'Gondoles'), el('option', { value: 'allee', selected: z.kind === 'allee' }, 'Allée centrale'))),
+      el('option', { value: 'gondoles', selected: z.kind === 'gondoles' }, 'Gondoles'), el('option', { value: 'allee', selected: z.kind === 'allee' }, 'Allée centrale'), el('option', { value: 'principale', selected: z.kind === 'principale' }, 'Allée principale'))),
     el('p', { className: 'soft' }, `${fr((z.x1 - z.x0) * project!.scale, 1)} × ${fr((z.y1 - z.y0) * project!.scale, 1)} m`),
     ...layout.notices.map((n) => el('p', { className: n.level === 'rouge' ? 'notice red' : 'notice', role: 'status' }, n.text)),
     ...(t.elements ? summary(t) : []),
     layout.aisles.length ? el('p', { className: 'soft' }, `Allées entre rangées : ${range(layout.aisles)}.`) : null,
     layout.crossings.length ? el('p', { className: 'soft' }, `${layout.crossings.length > 1 ? 'Allées transversales' : 'Allée transversale'} : ${range(layout.crossings)}.`) : null,
-    ...(z.kind === 'allee' ? [el('p', { className: 'soft' }, 'Aucune gondole n’y est posée.')] : [
+    ...(z.kind !== 'gondoles' ? [el('p', { className: 'soft' }, 'Aucune gondole n’y est posée.')] : [
       el('div', { className: 'row', role: 'group', ariaLabel: 'Sens des rangées' }, 'Rangées', way('horizontal', 'Horizontales'), way('vertical', 'Verticales')),
       aim(),
       width('traverse', 'Allée transversale, mini (m)', z.cross, 'cross'),
@@ -728,9 +747,11 @@ const HINTS: Record<Tool, string> = {
   mesurer: 'Clique sur les deux bouts de la cote. Échap pour arrêter.',
   poteau: 'Clique à l’endroit du poteau : il s’aimante sur les files. Alt pour le poser librement.',
   issue: 'Clique à l’endroit de l’issue.',
+  entree: 'Clique à l’endroit où les clients entrent dans la surface de vente.',
   fixe: 'Dessine le meuble en glissant d’un coin à l’autre.',
   mur: 'Dessine le mur en glissant d’un coin à l’autre.',
   zone: 'Dessine la zone à remplir en glissant d’un coin à l’autre. Les angles s’aimantent sur les meubles, maintiens Alt pour l’éviter.',
+  principale: 'Dessine l’allée principale en glissant d’un coin à l’autre, 2,40 m de large au moins.',
   allee: 'Dessine l’allée centrale en glissant d’un coin à l’autre. Elle restera libre.',
   contour: 'Clique sur chaque angle, double-clique pour finir. Un point se glisse, un « + » en ajoute un, Retour arrière retire le dernier ou celui que tu as choisi.',
 };
@@ -744,14 +765,14 @@ function plan() {
     el('button', { onclick: () => view.zoom(1 / 1.5), ariaLabel: 'Réduire' }, '−'),
     el('button', { onclick: () => view.fit(project!.outline.length ? bounds(project!.outline) : undefined) }, 'Tout voir'),
     el('button', { ariaPressed: String(original()), onclick: () => (original() ? light((i) => SHOWN.has(project!.roles[i])) : light(() => true)) }, 'Plan d’origine'),
-    ...(step === 'verifier' ? [t('poteau', '+ Poteau'), t('issue', '+ Issue'), t('fixe', '+ Meuble fixe'), t('mur', '+ Mur'), t('contour', 'Contour')] : []),
+    ...(step === 'verifier' ? [t('poteau', '+ Poteau'), t('issue', '+ Issue'), t('fixe', '+ Meuble fixe'), t('mur', '+ Mur'), t('entree', '+ Entrée'), t('contour', 'Contour')] : []),
     ...(tool === 'contour' && view.trace.points
       ? [
           el('button', { onclick: () => view.removePoint() }, view.trace.chosen ? 'Retirer ce point' : 'Retirer le dernier point'),
           el('button', { className: 'main', disabled: view.trace.points < 3, onclick: () => view.closeOutline() }, 'Terminer le contour'),
         ]
       : []),
-    ...(step === 'implanter' && project!.walls ? [t('zone', '+ Zone'), t('allee', '+ Allée centrale')] : []),
+    ...(step === 'implanter' && project!.walls ? [t('zone', '+ Zone'), t('allee', '+ Allée centrale'), t('principale', '+ Allée principale')] : []),
   );
   view.root.querySelectorAll('.tools, .hint').forEach((n) => n.remove());
   view.root.append(tools);

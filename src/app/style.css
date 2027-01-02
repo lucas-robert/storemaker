@@ -101,3 +101,4 @@ aside { display: flex; flex-direction: column; gap: 14px; padding: 16px; overflo
 .slider { display: grid; gap: 4px; }
 .slider output { font-weight: 700; }
 .slider input { width: 100%; accent-color: var(--blue); }
+.swatch.habillage { background: #c9c9c9; }

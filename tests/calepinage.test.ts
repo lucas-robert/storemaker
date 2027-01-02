@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Rect } from '../src/core/geometry.ts';
 import { currentDirection } from '../src/core/layout/direction.ts';
 import { layOut, RULES, type Layout, type LayoutInput } from '../src/core/layout/layout.ts';
-import { editZone, faceKey, newZone, plantAll, tally, type Zone } from '../src/core/layout/zones.ts';
+import { editZone, faceKey, newZone, headsByZone, plantAll, tally, type Zone } from '../src/core/layout/zones.ts';
 import { load, save } from '../src/core/file.ts';
 import { confirm, doubts, type Project } from '../src/core/project.ts';
 import { openPlan } from '../src/core/readPlan.ts';
@@ -122,15 +122,15 @@ describe('poteaux', () => {
     check(z, l);
     expect(l.rows.length).toBeGreaterThanOrEqual(13);
     expect(tally(l).cut).toBeGreaterThan(0);
-    expect(l.dropped).toBe(0);
+    expect(l.covers.length).toBe(0);
   });
 
   it('perd un élément devant un poteau plutôt qu’une rangée entière, et le compte', () => {
     const posts = [6, 17.5, 29, 40].map((y) => post(4, y));
     const l = layOut(zone(30, 45, { posts }));
     expect(l.rows.length).toBe(layOut(zone(30, 44, { posts })).rows.length + 1);
-    expect(tally(l).elements + tally(l).heads + l.dropped).toBe(l.rows.length * 42);
-    expect(l.dropped).toBe(1);
+    expect(tally(l).elements + tally(l).heads + l.covers.length).toBe(l.rows.length * 42);
+    expect(l.covers.length).toBe(1);
   });
 
   it('garde le même alignement côté allée devant un poteau', () => {
@@ -255,6 +255,18 @@ describe('zones du projet', () => {
     expect(b.some((q) => a.some((r) => meet(q, { x0: r.x0 - far, y0: r.y0 - far, x1: r.x1 + far, y1: r.y1 + far })))).toBe(false);
   });
 
+  it('réserve une allée principale, et refuse qu’elle soit trop étroite', () => {
+    const lane = (w: number) => ({ x0: rect.x0, y0: OY + 14 * M, x1: rect.x1, y1: OY + (14 + w) * M });
+    const p = newZone(newZone(ok, lane(2.4), 'horizontal', 'principale').project, rect, 'vertical').project;
+    const all = plantAll(p);
+    expect(all.get('z1')!.layout.notices).toEqual([]);
+    const g = all.get('z2')!;
+    expect(g.layout.pieces.length).toBeGreaterThan(20);
+    expect(g.layout.pieces.map(g.toPage).some((q) => q.y0 < lane(2.4).y1 - 0.05 && q.y1 > lane(2.4).y0 + 0.05)).toBe(false);
+    const thin = newZone(ok, lane(2), 'horizontal', 'principale').project;
+    expect(plantAll(thin).get('z1')!.layout.notices[0]).toMatchObject({ level: 'rouge' });
+  });
+
   it('nomme les zones et garde le nom choisi', () => {
     let p = newZone(ok, rect, 'vertical').project;
     p = newZone(p, rect, 'vertical', 'allee').project;
@@ -263,6 +275,16 @@ describe('zones du projet', () => {
     p = editZone(p, 'z1', { kind: 'allee' });
     expect(p.zones[0].name).toBe('Épicerie');
     expect(editZone(p, 'z1', { name: '  ' }).zones[0].name).toBe('Épicerie');
+  });
+
+  it('compte les têtes de gondole par univers', () => {
+    const left = { ...rect, x1: OX + 18 * M }, right = { ...rect, x0: OX + 22 * M };
+    let p = newZone(newZone(ok, left, 'vertical').project, right, 'vertical').project;
+    const each = () => headsByZone(p, plantAll(p));
+    expect(each().map((h) => h.name)).toEqual(['Zone 1', 'Zone 2']);
+    const sum = each().reduce((n, h) => n + h.heads, 0);
+    p = editZone(editZone(p, 'z1', { name: 'DPH' }), 'z2', { name: 'DPH' });
+    expect(each()).toEqual([{ name: 'DPH', heads: sum }]);
   });
 
   it('laisse l’allée centrale vide, et y signale un poteau', () => {

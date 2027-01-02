@@ -3,7 +3,7 @@ import type { Walls } from './layout/walls.ts';
 import type { Zone } from './layout/zones.ts';
 import type { Role } from './roles.ts';
 
-export type Kind = 'poteau' | 'issue' | 'fixe' | 'mur';
+export type Kind = 'poteau' | 'issue' | 'entree' | 'fixe' | 'mur';
 
 /** Un élément reconnu sur le plan, ou ajouté à la main. Coordonnées en unités de page. */
 export interface Item extends Rect {
@@ -52,6 +52,7 @@ export const KIND_LABEL: Record<Doubt['kind'], string> = {
   contour: 'Contour',
   poteau: 'Poteaux',
   issue: 'Issues',
+  entree: 'Entrée',
   fixe: 'Mobilier fixe',
   mur: 'Murs',
 };
@@ -61,7 +62,7 @@ export function doubts(p: Project): Doubt[] {
   const out: Doubt[] = [];
   if (!p.scaleOk) out.push({ id: 'echelle', kind: 'echelle', text: p.scaleNote });
   if (!p.outlineOk) out.push({ id: 'contour', kind: 'contour', text: p.outlineNote });
-  const order: Kind[] = ['poteau', 'issue', 'mur', 'fixe'];
+  const order: Kind[] = ['poteau', 'issue', 'entree', 'mur', 'fixe'];
   for (const k of order) for (const i of p.items) if (i.kind === k && i.doubt) out.push({ id: i.id, kind: k, text: i.name ? `${i.name} : ${lower(i.doubt)}` : i.doubt });
   return out;
 }

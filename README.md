@@ -23,7 +23,7 @@ Elle est publique, mais les plans ouverts restent sur l'ordinateur.
 3. Masque les calques inutiles, ou corrige leur rôle.
 4. Tranche chaque point rouge. Le contour se retouche point par point, un poteau ajouté s'aimante sur les files. L'implantation reste verrouillée tant qu'il en reste un.
 5. Garde, retire ou refuse les gondoles murales proposées le long du contour.
-6. Trace l'allée centrale et les zones à remplir, et nomme-les. Les angles s'aimantent sur les meubles et les gondoles posées (Alt pour l'éviter).
+6. Place l'allée centrale face à l'entrée, trace les allées principales, puis les zones à remplir, et nomme-les. Les angles s'aimantent sur les meubles et les gondoles posées (Alt pour l'éviter).
 7. Règle le sens, les allées et les faces en palettes de chaque zone.
 8. Exporte le plan et ses zones : le fichier `.storemaker` se rouvre sur un autre ordinateur, sans le PDF.
 

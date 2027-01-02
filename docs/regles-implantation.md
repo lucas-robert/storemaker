@@ -68,7 +68,7 @@ Les longueurs sont en mètres. Quand une règle change, elle change ici en même
 | Jamais de poteau dans une allée. C'est une règle ferme. | Décidé |
 | Les rangées se calent donc sur les files de poteaux. | Décidé |
 | À l'endroit du poteau, les éléments sont moins profonds. | Décidé |
-| S'il reste moins de 0,15 de profondeur devant le poteau, l'emplacement est laissé sans meuble. | À confirmer |
+| Un élément devant un poteau garde au moins 0,20 de profondeur. En dessous, un habillage le remplace. | Décidé |
 | Si aucun calage ne sort tous les poteaux des allées, la zone est refusée et le poteau gênant est montré. | À confirmer |
 | Un poteau proche du bord d'une zone y impose une rangée. L'allée passe alors en dehors, et l'outil le signale. | À confirmer |
 
@@ -104,6 +104,9 @@ Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ».
 | Règle | État |
 | --- | --- |
 | L'entrée se fait par une allée centrale de 12 m de large. | Décidé |
+| L'outil repère l'entrée sur le plan pour placer l'allée centrale. L'entrée trouvée est signalée en rouge, à valider. | Décidé |
+| L'allée centrale proposée va de l'entrée au pourtour d'en face, et glisse de côté pour éviter les poteaux. | À confirmer |
+| L'utilisateur trace les allées principales avant de remplir les zones. Elles font au moins 2,40 et restent libres. | Décidé |
 | Non alimentaire à droite, alimentaire à gauche, frais au fond à gauche. | Décidé |
 | Hygiène, entretien, papier et animalerie vont à droite, avec le non alimentaire. | Décidé |
 | Le bébé va à gauche, côté alimentaire. | Décidé |
@@ -129,6 +132,7 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | Les issues, les portes et les RIA restent dégagés : 1,00 de chaque côté d'une porte, 0,60 d'un RIA. Seuls ceux écrits sur le plan sont reconnus. | À confirmer |
 | Pas de murale à moins de 2,40 face à un meuble fixe, ni devant une caisse. | À confirmer |
 | Dans un angle, le mur le plus long est garni jusqu'au bout. | À confirmer |
+| Les murales sont proposées en 0,50. Si leur famille demande du 0,80, elles sont balisées en rouge (avec la répartition par famille, étape 4). | Décidé |
 | Une murale porte la même famille que les gondoles au bout desquelles elle se trouve. | Décidé |
 
 ## 9. Éléments par famille
@@ -137,6 +141,7 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | --- | --- |
 | L'implantation part d'un nombre d'éléments de gondole par famille. | Décidé |
 | Les éléments muraux sont compris dans ce total. | Décidé |
+| Les têtes de gondole (TG) servent à la promo : elles ne comptent pas dans les familles. Le décompte les donne par univers (« 12 TG Épicerie, 8 TG DPH »), d'après le nom des zones. | Décidé |
 
 ## 10. Retouches à la main
 
