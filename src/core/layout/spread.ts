@@ -99,6 +99,22 @@ function slotsOf(z: Zone, { layout, toPage }: Planted, axis: Axis | null): Slot[
     .flatMap(({ list }, n) => list.sort((a, b) => (n % 2 ? b.at - a.at : a.at - b.at)).map((e) => e.slot));
 }
 
+/** Les éléments les plus proches de l'entrée, jusqu'au compte demandé. Une murale suit sa gondole. */
+function frontOf(list: Slot[], need: number, axis: Axis, scale: number): Set<Slot> {
+  const groups: { depth: number; slots: Slot[] }[] = [];
+  for (const s of list) {
+    if (s.zone || !groups.length) groups.push({ depth: Math.round((dot(minus(centre(s.box), axis.from), axis.ahead) * scale) / 1.33), slots: [s] });
+    else groups[groups.length - 1].slots.push(s);
+  }
+  groups.sort((a, b) => a.depth - b.depth);
+  const out = new Set<Slot>();
+  for (const g of groups) {
+    if (out.size >= need) break;
+    for (const s of g.slots) out.add(s);
+  }
+  return out;
+}
+
 /** Familles d'un univers, celles sur palettes d'abord : elles se partagent ainsi les mêmes faces en 80 cm. */
 const ofUniverse = (list: Family[], u: Universe) => {
   const own = list.filter((f) => f.universe === u && f.elements);
@@ -136,13 +152,14 @@ export function spread(p: Project, all: Map<string, Planted>, walls: WallPiece[]
     lost: false,
   };
   const left = new Map(p.families.map((f) => [f.id, f.elements ?? 0]));
-  const fill = (list: Slot[], queue: Family[]) => {
+  /** Remplit une suite d'éléments et rend ceux qui restent libres. */
+  const fill = (list: Slot[], queue: Family[]): Slot[] => {
     let n = 0;
     let last: { family: string; line: string; box: Rect } | null = null;
-    for (const s of list) {
+    for (const [i, s] of list.entries()) {
       while (n < queue.length && !left.get(queue[n].id)) n++;
       const f = queue[n];
-      if (!f) return;
+      if (!f) return list.slice(i);
       left.set(f.id, left.get(f.id)! - 1);
       if (f.pallet && !s.deep) out.shallow.set(f.id, (out.shallow.get(f.id) ?? 0) + 1);
       if (!s.zone) {
@@ -158,17 +175,41 @@ export function spread(p: Project, all: Map<string, Planted>, walls: WallPiece[]
         out.blocks.push(last);
       }
     }
+    return [];
   };
 
   // De l'entrée vers le fond ; à profondeur voisine, en s'éloignant de l'allée centrale.
   const depth = (z: Zone) => (axis ? Math.round((Math.min(dot(minus({ x: z.x0, y: z.y0 }, axis.from), axis.ahead), dot(minus({ x: z.x1, y: z.y1 }, axis.from), axis.ahead)) * p.scale) / 3) : 0);
   const lateral = (z: Zone) => (axis ? dot(minus(centre(z), axis.middle), axis.right) : 0);
   const sorted = [...shelves].sort((a, b) => depth(a) - depth(b) || Math.abs(lateral(a)) - Math.abs(lateral(b)));
+  const follows = (z: Zone) => !!axis && (z.direction === 'horizontal') === (axis.ahead.x !== 0);
+  /**
+   * Des rangées en travers se remplissent l'une après l'autre. Des rangées qui suivent l'allée
+   * centrale se coupent en profondeur : le premier univers prend le devant de toutes, et ainsi de suite.
+   */
+  const fillSide = (zones: Zone[], universes: Family[][]) => {
+    for (let i = 0; i < zones.length; ) {
+      let j = i + 1;
+      if (!follows(zones[i])) fill(sequence([zones[i]]), universes.flat());
+      else {
+        while (j < zones.length && follows(zones[j]) && depth(zones[j]) === depth(zones[i])) j++;
+        let rest = sequence(zones.slice(i, j));
+        for (const queue of universes) {
+          const need = queue.reduce((n, f) => n + left.get(f.id)!, 0);
+          if (!need || !rest.length) continue;
+          const band = frontOf(rest, need, axis!, p.scale);
+          const free = new Set(fill(rest.filter((s) => band.has(s)), queue));
+          rest = rest.filter((s) => !band.has(s) || free.has(s));
+        }
+      }
+      i = j;
+    }
+  };
   for (const u of UNIVERSES) fill(sequence(sorted.filter((z) => universeOf(z.name) === u.id)), ofUniverse(p.families, u.id));
   const open = sorted.filter((z) => !universeOf(z.name));
   if (axis)
     for (const side of ['droite', 'gauche'] as const)
-      fill(sequence(open.filter((z) => (lateral(z) >= 0) === (side === 'droite'))), UNIVERSES.filter((u) => u.side === side).flatMap((u) => ofUniverse(p.families, u.id)));
+      fillSide(open.filter((z) => (lateral(z) >= 0) === (side === 'droite')), UNIVERSES.filter((u) => u.side === side).map((u) => ofUniverse(p.families, u.id)));
   out.lost = !axis && open.length > 0;
 
   for (const [id, n] of left) if (n) out.missing.set(id, n);

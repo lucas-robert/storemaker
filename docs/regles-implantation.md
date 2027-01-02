@@ -146,6 +146,7 @@ Les 2,40 remplacent les 2,00 de passage de gauche à droite décidés auparavant
 | Un import remplace toute la liste. Ce qui n'est pas compris reste vide et se signale. | À confirmer |
 | Un élément moins large ou moins profond compte pour un élément dans la comparaison avec le plan. | À confirmer |
 | Les familles se répartissent à la suite, de l'entrée vers le fond, dans l'ordre des univers puis de la liste. Ce qui reste libre se retrouve au bout. | À confirmer |
+| Quand les rangées suivent l'allée centrale, chaque univers prend une tranche de toutes les rangées : le premier devant, le dernier au fond. Dans la tranche, les familles se suivent rangée par rangée. | Décidé |
 | Dans un univers, les familles sur palettes passent d'abord, pour partager les mêmes faces en 0,80. | À confirmer |
 | La répartition met en 0,80 les faces qui reçoivent des palettes, et les autres en 0,50. | À confirmer |
 | Une zone qui porte le nom d'un univers lui est réservée. Les autres se remplissent selon leur côté. | À confirmer |

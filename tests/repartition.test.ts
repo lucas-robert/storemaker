@@ -49,7 +49,6 @@ describe.each(['horizontal', 'vertical'] as const)('répartition, rangées %s', 
     for (const n of ['Eau', 'Pâtes', 'Frais']) expect(at(n).every((c) => c.x < 16)).toBe(true);
   });
   it('va de l’entrée vers le fond', () => {
-    if (way === 'vertical') return;
     const y = (n: string) => mean(at(n).map((c) => c.y));
     expect(y('Robes')).toBeGreaterThan(y('Jouets'));
     expect(y('Jouets')).toBeGreaterThan(y('Lessive'));
@@ -63,6 +62,16 @@ it('retourne la droite et la gauche quand on entre par le haut', () => {
   const { at } = run({ ...p, items: p.items.map((i) => ({ ...i, ...box(19.5, -0.5, 20.5, 0.5) })) });
   expect(at('Robes').every((c) => c.x < 16)).toBe(true);
   expect(at('Eau').every((c) => c.x > 24)).toBe(true);
+});
+
+it('coupe en profondeur toutes les rangées qui suivent l’allée centrale', () => {
+  const p = store('Yaourts;Frais;12\nPâtes;Épicerie;20\nEau;Liquides;16', 'vertical');
+  const { all, at } = run(p);
+  const faces = new Set(all.get('z2')!.layout.pieces.flatMap((e) => (e.side ? [`${e.row}${e.side}`] : []))).size;
+  const ys = (n: string) => at(n).map((c) => c.y);
+  expect(Math.min(...ys('Eau'))).toBeGreaterThan(Math.max(...ys('Pâtes')) - 1.4);
+  expect(Math.min(...ys('Pâtes'))).toBeGreaterThan(Math.max(...ys('Yaourts')) - 1.4);
+  expect(new Set(at('Eau').map((c) => `${c.piece.row}${c.piece.side}`)).size).toBe(faces);
 });
 
 it('réserve une zone à l’univers dont elle porte le nom', () => {
