@@ -1,9 +1,8 @@
 import { centre, depthFrom, groupRects, inside, type Pt, type Rect } from '../geometry.ts';
-import type { Role } from '../roles.ts';
+import { holdsFurniture, type Role } from '../roles.ts';
 import type { Scene } from '../scene.ts';
-import { Grid, invert } from '../raster.ts';
-import { visibleLines } from '../visible.ts';
-import { annotationColors, findBlocks, moduleHits, split, strips, type Block } from './blocks.ts';
+import { invert, type Grid } from '../raster.ts';
+import { findBlocks, furnitureLines, moduleHits, neutral, split, strips, type Block } from './blocks.ts';
 import type { Label } from './texts.ts';
 
 export interface Fixture extends Rect {
@@ -13,7 +12,17 @@ export interface Fixture extends Rect {
 
 /** Mots qui désignent ce qui ne bouge pas : caisses, froid, stands et comptoirs. */
 const FIXED =
-  /caisse|stand|[iî]lot|poisson|boucher|charcut|trait(?:eur)?\b|boulang|p[aâ]tiss|sushi|fromag|d[ée]coupe|cave|accueil|man[eè]ge|froid|surgel|cr[eè]merie|vitrine|frais\b|escalier|ascenseur|bassin|vivier/i;
+  /caisse|stand|[iî]lot|poisson|boucher|charcut|trait(?:eur)?\b|boulang|p[aâ]tiss|sushi|fromag|d[ée]coupe|cave|accueil|man[eè]ge|froid|surgel|cr[eè]merie|vitrine|frais\b|^fruits|l[ée]gumes|saucisson|\bbacs?\b|libre.service|escalier|ascenseur|bassin|vivier/i;
+
+/** Familles de traits, une par bit, pour ne parcourir le plan qu'une fois. */
+const OWN = 1, PLAIN = 2, SHELF = 4, SHARED = 8, OTHER = 16;
+
+const frame = (zone: Pt[], margin: number): Rect => ({
+  x0: Math.min(...zone.map((p) => p.x)) - margin,
+  y0: Math.min(...zone.map((p) => p.y)) - margin,
+  x1: Math.max(...zone.map((p) => p.x)) + margin,
+  y1: Math.max(...zone.map((p) => p.y)) + margin,
+});
 
 const DOUBT = 'Meuble à garder en place ?';
 
@@ -43,33 +52,41 @@ export function findFixtures(s: Scene, roles: Role[], metresPerUnit: number, zon
     return hit.sort((a, b) => b.size - a.size)[0]?.text ?? '';
   };
 
-  // Les caisses bordent la surface de vente : on les prend même si elles en débordent.
-  const own = findBlocks(s, metresPerUnit, (i) => roles[s.layer[i]] === 'fixe', false).blocks.filter((b) => depthFrom(zone, centre(b)) < 4 * u);
-  const out: Fixture[] = groupRects(own, 0.25 * u)
-    .filter((g) => g.items.reduce((n, b) => n + b.area, 0) >= 1)
-    .map((g) => ({ x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1, name: nameOf(g), doubt: '' }));
-
-  const { blocks: rest, grid } = findBlocks(s, metresPerUnit, (i) => roles[s.layer[i]] === 'gondole' || roles[s.layer[i]] === 'fond');
-  const large = outermost(rest.filter((r) => near(r) && r.area >= 2));
-  const modules = moduleHits(s, metresPerUnit, large);
-  for (const [k, b] of large.entries()) {
-    if (out.some((o) => overlap(o, b) > 0.5 * surface(b))) continue;
-    const bands = strips(grid, b, metresPerUnit);
-    const name = nameOf(b);
-    // Une double face en 80 fait 1,60 m : une bande plus étroite que ça est une gondole.
-    // Les étiquettes l'épaississent parfois : des éléments de 1,33 m sur presque toute la longueur la trahissent.
-    const gondola = (bands.length > 0 && bands.every((w) => w <= 1.75)) || modules[k] * 1.33 > 0.6 * b.length;
-    if (gondola || b.area / (surface(b) * metresPerUnit ** 2) < 0.6) continue;
-    out.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, name, doubt: DOUBT });
-  }
-  // Un stand n'est parfois qu'un contour : on prend la forme fermée autour de son nom.
-  const notes = annotationColors(s);
-  const cell = 0.1 / metresPerUnit;
-  const lines = visibleLines(s, new Grid(0, 0, s.width, s.height, cell), (i) => {
-    const r = roles[s.layer[i]];
-    return r !== 'masque' && r !== 'axe' && !notes.has(s.stroke[i]);
+  const add = (r: Rect, name: string, doubt: string) => out.push({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, name, doubt });
+  const taken = (r: Rect, share: number) => out.some((o) => overlap(o, r) > share * Math.min(surface(r), surface(o)));
+  const shared = s.layers.map((l, i) => roles[i] === 'masque' && holdsFurniture(l.name));
+  const lines = furnitureLines(s, metresPerUnit, frame(zone, 10 * u), (i) => {
+    const l = s.layer[i], r = roles[l];
+    if (shared[l]) return neutral(s.stroke[i]) ? SHARED : OTHER;
+    return r === 'fixe' ? OWN : r === 'fond' ? PLAIN : r === 'gondole' ? SHELF : r === 'masque' || r === 'axe' ? 0 : OTHER;
   });
-  const closed = enclosed(lines, zone);
+
+  // Les caisses bordent la surface de vente : on les prend même si elles en débordent.
+  const along = (bits: number, separate: boolean) =>
+    groupRects(findBlocks(lines.pick(bits), metresPerUnit, separate).blocks.filter((b) => depthFrom(zone, centre(b)) < 4 * u), 0.25 * u)
+      .filter((g) => g.items.reduce((n, b) => n + b.area, 0) >= 1);
+  const out: Fixture[] = [];
+  for (const g of along(OWN, false)) {
+    // Dehors, un siphon ou un petit appareil n'intéresse pas l'implantation.
+    const small = Math.max(g.x1 - g.x0, g.y1 - g.y0) < 1.5 * u;
+    if (!small || depthFrom(zone, centre(g)) < 0) add(g, nameOf(g), '');
+  }
+
+  // La ligne de caisses se poursuit parfois sur un autre calque : même alignement, même profondeur.
+  const line = out.filter((o) => depthFrom(zone, centre(o)) > 0);
+  for (const g of along(PLAIN, true)) {
+    if (depthFrom(zone, centre(g)) <= 0 || taken(g, 0.3)) continue;
+    const c = centre(g);
+    const next = line.filter((o) => {
+      const q = centre(o);
+      const like = (a: number, b: number) => a > 0.5 * b && a < 1.7 * b;
+      return (Math.abs(c.y - q.y) < 1 * u && like(g.y1 - g.y0, o.y1 - o.y0)) || (Math.abs(c.x - q.x) < 1 * u && like(g.x1 - g.x0, o.x1 - o.x0));
+    });
+    if (next.length >= 3) add(g, nameOf(g), DOUBT);
+  }
+
+  // Un stand n'est parfois qu'un contour : on prend la forme fermée autour de son nom, avant les meubles qu'elle contient.
+  const closed = enclosed(lines.pick(255), zone);
   const stands = closed.components().filter((c) => c.cells.length * 0.01 > 3).flatMap((c) => split(closed, c, metresPerUnit));
   for (const l of names) {
     if (depthFrom(zone, l) > 0) continue;
@@ -79,10 +96,42 @@ export function findFixtures(s: Scene, roles: Role[], metresPerUnit: number, zon
     if (!box) continue;
     const area = box.cells.length * 0.01;
     const narrow = Math.min(box.x1 - box.x0, box.y1 - box.y0) * metresPerUnit <= 1.75;
-    if (narrow || area > 150 || area < 0.5 * surface(box) * metresPerUnit ** 2 || out.some((o) => overlap(o, box) > 0.4 * Math.min(surface(box), surface(o)))) continue;
-    out.push({ x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1, name: l.text, doubt: DOUBT });
+    if (narrow || area > 150 || area < 0.75 * surface(box) * metresPerUnit ** 2 || taken(box, 0.4)) continue;
+    add(box, l.text, DOUBT);
   }
-  return out;
+
+  // Les calques partagés avec des cotes sont lus à part : leurs meubles y sont nets, sans les détails des autres.
+  for (const bits of [SHARED, SHELF | PLAIN]) {
+    const { blocks, grid } = findBlocks(lines.pick(bits), metresPerUnit);
+    const large = outermost(blocks.filter((r) => near(r) && r.area >= 3));
+    const modules = moduleHits(s, metresPerUnit, large);
+    for (const [k, b] of large.entries()) {
+      if (taken(b, 0.4) || b.area / (surface(b) * metresPerUnit ** 2) < 0.6) continue;
+      const bands = strips(grid, b, metresPerUnit);
+      const name = nameOf(b);
+      const wide = bands.some((w) => w > 1.75);
+      // Des éléments de 1,33 m sur presque toute la longueur trahissent une gondole, même épaissie par ses étiquettes.
+      if (modules[k] * 1.33 > 0.6 * b.length && !(name && wide)) continue;
+      // Une double face en 80 fait 1,60 m : une bande plus étroite est une gondole, sauf si son nom dit le contraire.
+      if (bands.length > 0 && !wide && !(name && modules[k] * 1.33 < 0.3 * b.length)) continue;
+      add(b, name, DOUBT);
+    }
+  }
+  return joinIslands(out, 1.7 * u);
+}
+
+/**
+ * Un îlot de service est fait de comptoirs autour d'un poste de travail. Aucune allée client
+ * ne descend sous 1,80 m : ce qui entoure l'îlot de plus près en fait partie.
+ */
+function joinIslands(list: Fixture[], gap: number): Fixture[] {
+  const open = list.filter((f) => f.doubt);
+  const groups = groupRects(open, gap).filter((g) => g.items.length > 2 && g.items.some((f) => /^([iî]lot|stand)\b/i.test(f.name)));
+  const gone = new Set(groups.flatMap((g) => g.items));
+  return [
+    ...list.filter((f) => !gone.has(f)),
+    ...groups.map(({ items, ...r }) => ({ ...r, name: items.find((f) => /^([iî]lot|stand)\b/i.test(f.name))!.name, doubt: DOUBT })),
+  ];
 }
 
 /** Ce qu'on ne peut pas atteindre depuis les allées : l'intérieur des formes fermées. */
@@ -101,7 +150,7 @@ function enclosed(lines: Grid, zone: Pt[]): Grid {
 /** Un mur dessiné au milieu de la surface de vente mérite un coup d'œil. */
 export function innerWalls(s: Scene, roles: Role[], metresPerUnit: number, zone: Pt[]): Rect[] {
   const u = 1 / metresPerUnit;
-  const { blocks } = findBlocks(s, metresPerUnit, (i) => roles[s.layer[i]] === 'mur');
+  const { blocks } = findBlocks(furnitureLines(s, metresPerUnit, frame(zone, 10 * u), (i) => roles[s.layer[i]] === 'mur'), metresPerUnit);
   return blocks
     .filter((b) => b.area >= 0.4 && inside(zone, centre(b)) && depthFrom(zone, centre(b)) < -1 * u)
     .map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 }));

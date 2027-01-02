@@ -34,14 +34,22 @@ export class Grid {
     return c < 0 || r < 0 || c >= this.w || r >= this.h ? 0 : this.data[r * this.w + c];
   }
 
+  /** Trace un segment ; les bits de v s'ajoutent à ceux déjà posés, pour superposer plusieurs familles de traits. */
   line(ax: number, ay: number, bx: number, by: number, v = 1): void {
     const dx = (bx - ax) / this.cell, dy = (by - ay) / this.cell;
     const n = Math.min(20000, Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)))));
     const cx = (ax - this.x0) / this.cell, cy = (ay - this.y0) / this.cell;
     for (let i = 0; i <= n; i++) {
       const c = Math.floor(cx + (dx * i) / n), r = Math.floor(cy + (dy * i) / n);
-      if (c >= 0 && r >= 0 && c < this.w && r < this.h) this.data[r * this.w + c] = v;
+      if (c >= 0 && r >= 0 && c < this.w && r < this.h) this.data[r * this.w + c] |= v;
     }
+  }
+
+  /** Cases qui portent au moins un des bits demandés. */
+  pick(bits: number): Grid {
+    const out = this.blank();
+    for (let i = 0; i < this.data.length; i++) out.data[i] = this.data[i] & bits ? 1 : 0;
+    return out;
   }
 
   /** Remplit un polygone (pair-impair) ; les cases dont le centre est dedans prennent la valeur v. */

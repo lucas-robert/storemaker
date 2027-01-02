@@ -11,6 +11,8 @@ export interface Rect {
 }
 
 export const centre = (r: Rect): Pt => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 });
+/** Coordonnées d'un point dans un repère tourné de a. */
+export const turn = (p: Pt, a: number): Pt => ({ x: p.x * Math.cos(a) + p.y * Math.sin(a), y: -p.x * Math.sin(a) + p.y * Math.cos(a) });
 export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function polygonArea(p: Pt[]): number {

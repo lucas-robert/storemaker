@@ -9,7 +9,8 @@ import { eachSegment, NONE, pathCount, type Scene, type SceneText } from './scen
 export function visibleLines(
   s: Scene,
   grid: Grid,
-  keep: (path: number) => boolean,
+  /** Vrai pour garder le tracé, ou les bits à poser pour distinguer plusieurs familles. */
+  keep: (path: number) => boolean | number,
   minCover = 4,
 ): Grid {
   const cellMin = grid.cell * minCover;
@@ -17,7 +18,7 @@ export function visibleLines(
     const stroke = s.stroke[i] !== NONE, fill = s.fill[i] !== NONE;
     if (!stroke && !fill) continue;
     const x0 = s.bbox[4 * i], y0 = s.bbox[4 * i + 1], x1 = s.bbox[4 * i + 2], y1 = s.bbox[4 * i + 3];
-    const kept = keep(i);
+    const kept = Number(keep(i));
     const box = clipBox(s, s.clip[i]);
     if (fill && x1 - x0 > cellMin && y1 - y0 > cellMin && (!box || (squareClip(s, s.clip[i]) && box[0] <= x0 + cellMin && box[1] <= y0 + cellMin && box[2] >= x1 - cellMin && box[3] >= y1 - cellMin))) {
       grid.polygon(rings(s, i), 0);
@@ -25,7 +26,7 @@ export function visibleLines(
     if (!kept || s.stroke[i] === 0xffffff || (!stroke && s.fill[i] === 0xffffff)) continue;
     eachSegment(s, i, (ax, ay, bx, by) => {
       if (box && (Math.max(ax, bx) < box[0] || Math.min(ax, bx) > box[2] || Math.max(ay, by) < box[1] || Math.min(ay, by) > box[3])) return;
-      grid.line(ax, ay, bx, by);
+      grid.line(ax, ay, bx, by, kept);
     });
   }
   return grid;

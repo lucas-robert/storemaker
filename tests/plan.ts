@@ -11,13 +11,13 @@ export const OY = 15 * M;
 
 export const MISSING = { x: 20, y: 20 };
 
-export function shop(opts: { columnLayer?: string; hiddenColumn?: boolean; stray?: boolean } = {}): Scene {
+export function shop(opts: { columnLayer?: string; hiddenColumn?: boolean; stray?: boolean; fresh?: boolean } = {}): Scene {
   const b = new SceneBuilder(90 * M, 65 * M);
-  const style = (layer: string) => ({ stroke: 0x333333, fill: NONE, lineWidth: 0.2, layer: b.layerOf(layer), clip: NONE });
-  const line = (layer: string, x0: number, y0: number, x1: number, y1: number) => {
+  const style = (layer: string, stroke = 0x333333) => ({ stroke, fill: NONE, lineWidth: 0.2, layer: b.layerOf(layer), clip: NONE });
+  const line = (layer: string, x0: number, y0: number, x1: number, y1: number, stroke?: number) => {
     b.move(OX + x0 * M, OY + y0 * M);
     b.line(OX + x1 * M, OY + y1 * M);
-    b.end(style(layer));
+    b.end(style(layer, stroke));
   };
   const rect = (layer: string, x0: number, y0: number, x1: number, y1: number) => {
     line(layer, x0, y0, x1, y0);
@@ -53,6 +53,26 @@ export function shop(opts: { columnLayer?: string; hiddenColumn?: boolean; stray
   // Une caisse, et un meuble froid sans éléments de 1,33 m.
   rect('CAISSES', 5, 26, 6.5, 28);
   for (let i = 0; i < 4; i++) rect('DIVERS', 4, 3 + i * 2, 6.2, 5 + i * 2);
+
+  if (opts.fresh) {
+    // Îlot froid dessiné en gris sur un calque de cotes, à côté d'une cote en couleur.
+    rect('COTATIONS', 12, 22, 20, 24);
+    for (const x of [13, 16, 19]) line('COTATIONS', x, 22, x, 24);
+    line('COTATIONS', 12, 21, 20, 21, 0x00a040);
+    line('COTATIONS', 12, 21, 12, 24, 0x00a040);
+    // Meuble mural froid, aussi étroit qu'une gondole : seul son nom le distingue.
+    rect('COTATIONS', 22, 24, 28, 24.9);
+    text('TEXTES', 'Saucissons', 23, 24.6, 0.4);
+    // Stand de service : un plan de travail entouré de comptoirs.
+    rect('DIVERS', 26, 14, 32, 16);
+    rect('DIVERS', 25, 11.5, 33, 13);
+    rect('DIVERS', 25, 17, 33, 18.6);
+    text('TEXTES', 'Charcuterie', 27, 12.4, 0.4);
+    text('TEXTES', 'Fromage', 27, 18, 0.4);
+    text('TEXTES', 'Ilot chaud', 27, 15.2, 0.4);
+    // Lanterneaux du toit, au-dessus des rayons.
+    for (let i = 0; i < 90; i++) rect('LANTERNEAUX', 10 + (i % 3) * 8, 7, 11 + (i % 3) * 8, 8);
+  }
 
   text('TEXTES', 'Surface de vente', 16, 14, 1);
   text('TEXTES', '1 200 m²', 17, 15.4, 1);

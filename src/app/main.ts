@@ -73,6 +73,7 @@ const view = new PlanView({
     render();
     document.getElementById('cote')?.focus();
   },
+  traced: () => render(),
 });
 
 const ordered = (r: Rect): Rect => ({ x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1), x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1) });
@@ -532,7 +533,8 @@ function details(p: Project) {
       { className: 'card' },
       el('h3', {}, 'Contour de la surface de vente'),
       el('p', {}, p.outlineNote),
-      el('p', { className: 'soft' }, 'Glisse un sommet pour le déplacer. Double-clique sur un bord pour en ajouter un, sur un sommet pour le retirer.'),
+      el('p', { className: 'soft' }, 'Glisse un point pour le déplacer. Clique sur un « + », ou double-clique n’importe où sur un bord, pour ajouter un point. Pour en retirer un, clique dessus puis appuie sur Suppr.'),
+      el('button', { disabled: !view.trace.chosen || p.outline.length <= 3, onclick: () => view.removePoint() }, 'Retirer ce point'),
       el('div', { className: 'row' }, el('button', { onclick: () => setTool('contour') }, 'Redessiner'), p.outlineOk ? null : el('button', { className: 'main', onclick: () => settle('contour', confirm) }, 'Le contour est bon')),
     );
   }
@@ -724,13 +726,13 @@ function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
 const HINTS: Record<Tool, string> = {
   choisir: '',
   mesurer: 'Clique sur les deux bouts de la cote. Échap pour arrêter.',
-  poteau: 'Clique à l’endroit du poteau, ou dessine-le en glissant.',
+  poteau: 'Clique à l’endroit du poteau : il s’aimante sur les files. Alt pour le poser librement.',
   issue: 'Clique à l’endroit de l’issue.',
   fixe: 'Dessine le meuble en glissant d’un coin à l’autre.',
   mur: 'Dessine le mur en glissant d’un coin à l’autre.',
   zone: 'Dessine la zone à remplir en glissant d’un coin à l’autre. Les angles s’aimantent sur les meubles, maintiens Alt pour l’éviter.',
   allee: 'Dessine l’allée centrale en glissant d’un coin à l’autre. Elle restera libre.',
-  contour: 'Clique sur chaque angle de la surface de vente, double-clique pour finir. Glisse pour déplacer le plan.',
+  contour: 'Clique sur chaque angle, double-clique pour finir. Un point se glisse, un « + » en ajoute un, Retour arrière retire le dernier ou celui que tu as choisi.',
 };
 
 function plan() {
@@ -743,6 +745,12 @@ function plan() {
     el('button', { onclick: () => view.fit(project!.outline.length ? bounds(project!.outline) : undefined) }, 'Tout voir'),
     el('button', { ariaPressed: String(original()), onclick: () => (original() ? light((i) => SHOWN.has(project!.roles[i])) : light(() => true)) }, 'Plan d’origine'),
     ...(step === 'verifier' ? [t('poteau', '+ Poteau'), t('issue', '+ Issue'), t('fixe', '+ Meuble fixe'), t('mur', '+ Mur'), t('contour', 'Contour')] : []),
+    ...(tool === 'contour' && view.trace.points
+      ? [
+          el('button', { onclick: () => view.removePoint() }, view.trace.chosen ? 'Retirer ce point' : 'Retirer le dernier point'),
+          el('button', { className: 'main', disabled: view.trace.points < 3, onclick: () => view.closeOutline() }, 'Terminer le contour'),
+        ]
+      : []),
     ...(step === 'implanter' && project!.walls ? [t('zone', '+ Zone'), t('allee', '+ Allée centrale')] : []),
   );
   view.root.querySelectorAll('.tools, .hint').forEach((n) => n.remove());
@@ -755,13 +763,15 @@ window.addEventListener('keydown', (e) => {
   if (!project || (e.target as HTMLElement).matches('input, select')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
-    undo();
+    if (!(tool === 'contour' && view.removePoint())) undo();
   } else if (e.key === 'Escape') {
     tool = 'choisir';
     selected = null;
     measured = null;
     view.cancel();
     render();
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && view.removePoint()) {
+    e.preventDefault();
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && project.items.some((i) => i.id === selected)) {
     e.preventDefault();
     settle(selected!, remove);
