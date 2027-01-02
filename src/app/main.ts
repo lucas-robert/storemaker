@@ -4,12 +4,14 @@ import {
   type Doubt, type Item, type Kind, type Project,
 } from '../core/project.ts';
 import { exitWidth } from '../core/detect/exits.ts';
+import type { Side } from '../core/layout/layout.ts';
+import { editZone, faceKey, newZone, plant, removeZone, tally, type Direction, type Planted, type Tally, type Zone } from '../core/layout/zones.ts';
 import { ROLES, SHOWN, type Role } from '../core/roles.ts';
 import type { Layer } from '../core/scene.ts';
 import { Engine } from './engine.ts';
 import { el } from './dom.ts';
 import type { Opened } from './messages.ts';
-import { PlanView, type Tool } from './view.ts';
+import { PlanView, type ShownZone, type Tool } from './view.ts';
 
 type Step = 'echelle' | 'calques' | 'verifier' | 'implanter';
 
@@ -52,8 +54,9 @@ const view = new PlanView({
     if (id === 'contour' || project?.items.some((i) => i.id === id)) step = 'verifier';
     render();
   },
-  place: (id, r) => change(place(project!, id, r)),
+  place: (id, r) => change(project!.zones.some((z) => z.id === id) ? editZone(project!, id, r) : place(project!, id, r)),
   create(kind, r) {
+    if (kind === 'zone') return void createZone(ordered(r));
     const made = add(project!, { ...r, ...ordered(r), kind, name: '', up: kind === 'issue' ? 2 : null });
     selected = made.id;
     tool = 'choisir';
@@ -73,6 +76,35 @@ const view = new PlanView({
 
 const ordered = (r: Rect): Rect => ({ x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1), x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1) });
 
+/** Les rangées prennent d'office le sens de celles du plan d'origine. */
+async function createZone(r: Rect) {
+  tool = 'choisir';
+  try {
+    const direction = await engine.ask<Direction>({ type: 'direction', roles: project!.roles, rect: r });
+    const made = newZone(project!, r, direction);
+    selected = made.id;
+    change(made.project);
+  } catch (e) {
+    error = (e as Error).message;
+    render();
+  }
+}
+
+let plantedFor: Project | null = null;
+let planted = new Map<string, Planted>();
+
+/** Implantation de toutes les zones, recalculée seulement quand le projet change. */
+function shownZones(p: Project): ShownZone[] {
+  if (plantedFor !== p) {
+    planted = new Map(p.zones.flatMap((z) => {
+      const done = plant(p, z);
+      return done ? [[z.id, done] as const] : [];
+    }));
+    plantedFor = p;
+  }
+  return p.zones.flatMap((zone) => (planted.has(zone.id) ? [{ zone, planted: planted.get(zone.id)! }] : []));
+}
+
 /** Remplace le projet en gardant de quoi annuler. */
 function change(next: Project) {
   if (!project || next === project) return render();
@@ -86,7 +118,8 @@ function undo() {
   const last = past.pop();
   if (!last) return;
   project = last;
-  if (!last.items.some((i) => i.id === selected)) selected = null;
+  if (![...last.items, ...last.zones].some((i) => i.id === selected)) selected = null;
+  if (step === 'implanter' && !isValidated(last)) step = 'verifier';
   render();
 }
 
@@ -210,7 +243,7 @@ function render() {
   if (!project) root.replaceChildren(welcome());
   else {
     root.replaceChildren(header(project), el('main', {}, panel(project), plan()));
-    view.show(project, selected, tool);
+    view.show(project, selected, tool, step === 'implanter' ? shownZones(project) : null);
     root.querySelector('aside')!.scrollTop = scroll;
   }
   if (keep) {
@@ -260,6 +293,7 @@ function header(p: Project) {
             onclick: () => {
               step = s.id;
               tool = 'choisir';
+              selected = null;
               render();
             },
           },
@@ -445,7 +479,8 @@ function checkPanel(p: Project) {
         ),
       );
     }),
-    !all.length ? el('button', { className: 'main', onclick: () => void exportPlan() }, 'Exporter le plan nettoyé') : null,
+    isValidated(p) ? el('button', { className: 'main', onclick: () => { step = 'implanter'; selected = null; render(); } }, 'Continuer vers l’implantation') : null,
+    !all.length ? el('button', { onclick: () => void exportPlan() }, 'Exporter le plan nettoyé') : null,
   ];
 }
 
@@ -502,13 +537,92 @@ function details(p: Project) {
   );
 }
 
-function plantPanel(_: Project) {
+const count = (n: number, one: string, more = `${one}s`) => `${n} ${n > 1 ? more : one}`;
+
+function summary(t: Tally) {
+  const extra = [
+    t.pallets ? `${count(t.pallets, 'élément')} en palettes` : '',
+    t.narrow ? `${count(t.narrow, 'élément')} moins ${t.narrow > 1 ? 'larges' : 'large'}` : '',
+    t.cut ? `${count(t.cut, 'élément ou tête moins profond', 'éléments ou têtes moins profonds')} devant un poteau` : '',
+  ].filter(Boolean);
+  return [
+    el('p', {}, el('b', {}, `${count(t.elements, 'élément')}, ${count(t.heads, 'tête')}`), `, ${count(t.rows, 'rangée')}`),
+    t.dropped ? el('p', { className: 'soft' }, `${count(t.dropped, 'emplacement')} sans meuble, faute de profondeur devant un poteau.`) : null,
+    extra.length ? el('p', { className: 'soft' }, `Dont ${extra.join(', ')}.`) : null,
+  ];
+}
+
+function dropZone(id: string) {
+  selected = null;
+  change(removeZone(project!, id));
+}
+
+function plantPanel(p: Project) {
+  const all = shownZones(p);
+  const now = all.find((z) => z.zone.id === selected);
+  const sums = all.map((z) => tally(z.planted.layout));
+  const total = sums.reduce((a, t) => ({ rows: a.rows + t.rows, elements: a.elements + t.elements, heads: a.heads + t.heads, cut: a.cut + t.cut, dropped: a.dropped + t.dropped, narrow: a.narrow + t.narrow, pallets: a.pallets + t.pallets }), { rows: 0, elements: 0, heads: 0, cut: 0, dropped: 0, narrow: 0, pallets: 0 });
   return [
     el('h2', {}, 'Implanter'),
-    el('p', { className: 'status done' }, 'Plan validé'),
-    el('p', {}, 'Le calepinage des gondoles n’est pas encore construit : ce sera la prochaine étape de Storemaker.'),
-    el('button', { className: 'main', onclick: () => void exportPlan() }, 'Exporter le plan nettoyé'),
+    el('p', {}, 'Trace un rectangle sur le plan : il se remplit de gondoles. Les rangées vont d’un bout à l’autre de la zone, arrête-la donc au bord des allées qui l’entourent.'),
+    el('button', { className: 'main', ariaPressed: String(tool === 'zone'), onclick: () => setTool('zone') }, tool === 'zone' ? 'Dessine la zone sur le plan' : 'Tracer une zone'),
+    now ? zoneCard(now) : all.length ? el('p', { className: 'soft' }, 'Clique sur une zone pour la régler.') : null,
+    all.length > 1
+      ? el('div', { className: 'card' }, el('h3', {}, `Total des ${all.length} zones`), ...summary(total))
+      : null,
+    all.length ? legend() : null,
+    el('button', { onclick: () => void exportPlan() }, 'Exporter le plan et ses zones'),
   ];
+}
+
+function legend() {
+  const line = (name: string, text: string) => el('li', {}, el('span', { className: `swatch ${name}` }), text);
+  return el('ul', { className: 'legend', ariaLabel: 'Légende' }, line('element', 'Élément'), line('tete', 'Tête de gondole'), line('palette', 'Palettes, 80 cm'), line('creux', 'Moins profond, devant un poteau'));
+}
+
+function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
+  const t = tally(layout);
+  const set = (v: Partial<Omit<Zone, 'id'>>) => change(editZone(project!, z.id, v));
+  const width = (id: string, label: string, value: number, key: 'aisle' | 'cross') =>
+    el('label', { className: 'field' }, label, el('input', { type: 'text', id, size: 6, inputMode: 'decimal', defaultValue: fr(value / 100), onchange: (e: Event) => {
+      const v = num((e.target as HTMLInputElement).value);
+      // Redessiner tout de suite avalerait le clic qui a fait quitter le champ.
+      setTimeout(() => (v > 0 && v < 20 ? set({ [key]: v * 100 }) : render()), 150);
+    } }));
+  const way = (d: Direction, label: string) => el('button', { ariaPressed: String(z.direction === d), onclick: () => z.direction !== d && set({ direction: d, pallets: [] }) }, label);
+  const names: [Side, string][] = z.direction === 'vertical' ? [['a', 'gauche'], ['b', 'droite']] : [['a', 'haut'], ['b', 'bas']];
+  const range = (list: { from: number; to: number }[]) => {
+    const w = list.map((a) => a.to - a.from), lo = fr(Math.min(...w) / 100), hi = fr(Math.max(...w) / 100);
+    return lo === hi ? `${lo} m` : `${lo} à ${hi} m`;
+  };
+  return el(
+    'div',
+    { className: 'card' },
+    el('h3', {}, `Zone ${z.id.slice(1)} : ${fr((z.x1 - z.x0) * project!.scale, 1)} × ${fr((z.y1 - z.y0) * project!.scale, 1)} m`),
+    ...layout.notices.map((n) => el('p', { className: n.level === 'rouge' ? 'notice red' : 'notice', role: 'status' }, n.text)),
+    ...(t.elements ? summary(t) : []),
+    layout.aisles.length ? el('p', { className: 'soft' }, `Allées entre rangées : ${range(layout.aisles)}.`) : null,
+    layout.crossings.length ? el('p', { className: 'soft' }, `${layout.crossings.length > 1 ? 'Allées transversales' : 'Allée transversale'} : ${range(layout.crossings)}.`) : null,
+    el('div', { className: 'row', role: 'group', ariaLabel: 'Sens des rangées' }, 'Rangées', way('horizontal', 'Horizontales'), way('vertical', 'Verticales')),
+    width('allee', 'Allée entre rangées, mini (m)', z.aisle, 'aisle'),
+    width('traverse', 'Allée transversale, mini (m)', z.cross, 'cross'),
+    el('p', { className: 'soft' }, 'Jamais moins de 1,80 m et 2,40 m. L’espace restant élargit les allées.'),
+    el('label', { className: 'check' }, el('input', { type: 'checkbox', id: 'bords', checked: z.sides, onchange: () => set({ sides: !z.sides }) }), 'La zone comprend une allée de chaque côté'),
+    layout.rows.length
+      ? el(
+          'table',
+          { className: 'faces' },
+          el('caption', {}, 'Faces en palettes (80 cm)'),
+          el('tbody', {}, ...layout.rows.map((_, i) =>
+            el('tr', {}, el('th', { scope: 'row' }, `Rangée ${i + 1}`), ...names.map(([side, label]) => {
+              const key = faceKey(i, side), on = z.pallets.includes(key);
+              return el('td', {}, el('label', { className: 'check' }, el('input', { type: 'checkbox', id: `face-${key}`, checked: on, ariaLabel: `Rangée ${i + 1}, face ${label} en palettes`, onchange: () => set({ pallets: on ? z.pallets.filter((k) => k !== key) : [...z.pallets, key] }) }), label));
+            })),
+          )),
+        )
+      : null,
+    el('button', { onclick: () => dropZone(z.id) }, 'Supprimer la zone'),
+  );
 }
 
 const HINTS: Record<Tool, string> = {
@@ -518,6 +632,7 @@ const HINTS: Record<Tool, string> = {
   issue: 'Clique à l’endroit de l’issue.',
   fixe: 'Dessine le meuble en glissant d’un coin à l’autre.',
   mur: 'Dessine le mur en glissant d’un coin à l’autre.',
+  zone: 'Dessine la zone à remplir en glissant d’un coin à l’autre.',
   contour: 'Clique sur chaque angle de la surface de vente, double-clique pour finir. Glisse pour déplacer le plan.',
 };
 
@@ -531,6 +646,7 @@ function plan() {
     el('button', { onclick: () => view.fit(project!.outline.length ? bounds(project!.outline) : undefined) }, 'Tout voir'),
     el('button', { ariaPressed: String(original()), onclick: () => (original() ? light((i) => SHOWN.has(project!.roles[i])) : light(() => true)) }, 'Plan d’origine'),
     ...(step === 'verifier' ? [t('poteau', '+ Poteau'), t('issue', '+ Issue'), t('fixe', '+ Meuble fixe'), t('mur', '+ Mur'), t('contour', 'Contour')] : []),
+    ...(step === 'implanter' ? [t('zone', '+ Zone')] : []),
   );
   view.root.querySelectorAll('.tools, .hint').forEach((n) => n.remove());
   view.root.append(tools);
@@ -552,6 +668,9 @@ window.addEventListener('keydown', (e) => {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && project.items.some((i) => i.id === selected)) {
     e.preventDefault();
     settle(selected!, remove);
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && project.zones.some((z) => z.id === selected)) {
+    e.preventDefault();
+    dropZone(selected!);
   }
 });
 window.addEventListener('dragover', (e) => {

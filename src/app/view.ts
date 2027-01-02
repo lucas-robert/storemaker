@@ -1,15 +1,22 @@
 import { centre, dist, nearestOnSegment, type Pt, type Rect } from '../core/geometry.ts';
+import type { Planted, Zone } from '../core/layout/zones.ts';
 import type { Item, Project } from '../core/project.ts';
 import type { View } from './messages.ts';
 
-export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'fixe' | 'mur' | 'contour';
+export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'fixe' | 'mur' | 'contour' | 'zone';
+
+/** Une zone et ce que le moteur y a posé. */
+export interface ShownZone {
+  zone: Zone;
+  planted: Planted;
+}
 
 export interface ViewEvents {
   draw(view: View, width: number, height: number): Promise<ImageBitmap | null>;
   snap(at: Pt, reach: number): Promise<Pt | null>;
   select(id: string | null): void;
   place(id: string, r: Rect): void;
-  create(kind: 'poteau' | 'issue' | 'fixe' | 'mur', r: Rect): void;
+  create(kind: 'poteau' | 'issue' | 'fixe' | 'mur' | 'zone', r: Rect): void;
   outline(p: Pt[]): void;
   measured(a: Pt, b: Pt): void;
 }
@@ -34,6 +41,8 @@ export class PlanView {
   private image: { bitmap: ImageBitmap; view: View; ratio: number } | null = null;
   private whole: { bitmap: ImageBitmap; view: View; ratio: number } | null = null;
   private project: Project | null = null;
+  /** Zones à l'écran pendant l'implantation ; les éléments du plan ne se modifient plus alors. */
+  private zones: ShownZone[] | null = null;
   private page = { width: 1, height: 1 };
   private selected: string | null = null;
   private tool: Tool = 'choisir';
@@ -63,7 +72,8 @@ export class PlanView {
     this.image = this.whole = null;
   }
 
-  show(project: Project, selected: string | null, tool: Tool) {
+  show(project: Project, selected: string | null, tool: Tool, zones: ShownZone[] | null) {
+    this.zones = zones;
     if (tool !== this.tool) this.points = [];
     this.project = project;
     this.selected = selected;
@@ -161,9 +171,12 @@ export class PlanView {
     return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
   }
 
-  private hit(s: Pt): Item | null {
-    let best: Item | null = null, size = Infinity;
-    for (const i of this.project?.items ?? []) {
+  /** Ce qui se choisit et se modifie en ce moment. */
+  private boxes = (): (Rect & { id: string })[] => this.zones?.map((z) => z.zone) ?? this.project?.items ?? [];
+
+  private hit(s: Pt): (Rect & { id: string }) | null {
+    let best: (Rect & { id: string }) | null = null, size = Infinity;
+    for (const i of this.boxes()) {
       const r = this.screenRect(i);
       const pad = Math.max(3, 9 - Math.min(r.w, r.h) / 2);
       if (s.x < r.x - pad || s.y < r.y - pad || s.x > r.x + r.w + pad || s.y > r.y + r.h + pad) continue;
@@ -210,7 +223,7 @@ export class PlanView {
         return;
       }
     }
-    const current = this.project.items.find((i) => i.id === this.selected);
+    const current = this.boxes().find((i) => i.id === this.selected);
     if (current) {
       const c = this.corners(current);
       const k = c.findIndex((q) => dist(this.toScreen(q), s) < GRIP + 3);
@@ -221,7 +234,8 @@ export class PlanView {
       }
     }
     const item = this.hit(s);
-    if (item && item.id === this.selected) this.drag = { kind: 'move', id: item.id, from: p, start: item, now: item };
+    // Une zone remplit souvent l'écran : la glisser déplace le plan, ses coins la redimensionnent.
+    if (item && item.id === this.selected && !this.zones) this.drag = { kind: 'move', id: item.id, from: p, start: item, now: item };
     else this.drag = pan;
   }
 
@@ -267,7 +281,7 @@ export class PlanView {
       else if (this.tool === 'contour') this.corner(s);
       else {
         const item = this.hit(s);
-        const edge = !item && this.nearOutline(s) !== null;
+        const edge = !item && !this.zones && this.nearOutline(s) !== null;
         this.on.select(item?.id ?? (edge ? 'contour' : null));
       }
     } else if (d.kind === 'move') {
@@ -280,10 +294,10 @@ export class PlanView {
 
   private create(r: Rect) {
     const kind = this.tool;
-    if (kind !== 'poteau' && kind !== 'issue' && kind !== 'fixe' && kind !== 'mur') return;
+    if (kind !== 'poteau' && kind !== 'issue' && kind !== 'fixe' && kind !== 'mur' && kind !== 'zone') return;
     const u = 1 / this.project!.scale;
     const small = Math.hypot(r.x1 - r.x0, r.y1 - r.y0) * this.view.k < 6;
-    if (small && (kind === 'fixe' || kind === 'mur')) return;
+    if (small && kind !== 'poteau' && kind !== 'issue') return;
     if (small || kind === 'issue') {
       // Un simple clic suffit : le poteau prend la taille des autres, l'issue une taille de repère.
       const model = this.project!.items.filter((i) => i.kind === 'poteau').sort((a, b) => dist(centre(a), { x: r.x0, y: r.y0 }) - dist(centre(b), { x: r.x0, y: r.y0 }))[0];
@@ -364,6 +378,7 @@ export class PlanView {
     c.textBaseline = 'middle';
     this.paintOutline(c, p);
     for (const i of p.items) this.paintItem(c, i);
+    for (const z of this.zones ?? []) this.paintZone(c, z);
     this.paintDraft(c, p);
   }
 
@@ -434,6 +449,56 @@ export class PlanView {
       c.lineWidth = 2;
       c.stroke();
     }
+  }
+
+  private paintZone(c: CanvasRenderingContext2D, { zone, planted: { layout, toPage } }: ShownZone) {
+    const on = zone.id === this.selected;
+    const box: Rect = this.drag?.kind === 'grip' && this.drag.id === zone.id ? this.drag.now : zone;
+    const b = this.screenRect(box);
+    const moving = box !== zone;
+    if (!moving) {
+      c.lineWidth = 1;
+      for (const p of layout.pieces) {
+        const r = this.screenRect(toPage(p));
+        c.fillStyle = p.cut ? '#f6c56b' : p.kind === 'tete' ? '#8fa3b8' : p.pallet ? '#b9dcc6' : '#e4ebf5';
+        c.strokeStyle = '#33475c';
+        c.fillRect(r.x, r.y, r.w, r.h);
+        if (Math.min(r.w, r.h) > 2.5) c.strokeRect(r.x, r.y, r.w, r.h);
+      }
+      this.paintWidths(c, zone, { layout, toPage });
+      for (const p of layout.exposed) {
+        const r = this.screenRect(toPage(p));
+        c.beginPath();
+        c.arc(r.x + r.w / 2, r.y + r.h / 2, Math.max(14, r.w, r.h), 0, 7);
+        c.strokeStyle = RED;
+        c.lineWidth = 3;
+        c.stroke();
+      }
+    }
+    c.strokeStyle = layout.notices.some((n) => n.level === 'rouge') ? RED : '#1d47c4';
+    c.lineWidth = on ? 2.5 : 1.5;
+    c.setLineDash([8, 5]);
+    c.strokeRect(b.x, b.y, b.w, b.h);
+    c.setLineDash([]);
+    if (on) for (const q of this.corners(box)) this.grip(c, this.toScreen(q));
+  }
+
+  /** Numéros de rangées et largeurs d'allées, dès qu'il y a la place de les lire. */
+  private paintWidths(c: CanvasRenderingContext2D, zone: Zone, { layout, toPage }: Planted) {
+    const cm = this.view.k / (this.project!.scale * 100);
+    const flip = zone.direction === 'vertical';
+    const runs = layout.rows.flatMap((r) => r.runs);
+    if (!runs.length) return;
+    const from = Math.min(...runs.map((r) => r.x0));
+    const write = (x: number, y: number, text: string) => {
+      const r = this.screenRect(toPage({ x0: x, y0: y, x1: x, y1: y }));
+      this.tag(c, text, r.x - c.measureText(text).width / 2, r.y, '#16202c');
+    };
+    const m = (v: number) => (v / 100).toFixed(2).replace('.', ',');
+    if (layout.rows.every((r) => (r.faces[0] + r.faces[1]) * cm > 20))
+      layout.rows.forEach((r, i) => r.runs.length && write(r.runs[0].x0 + 25, r.from + r.faces[0], String(i + 1)));
+    if (180 * cm > (flip ? 44 : 22)) for (const a of layout.aisles) write(from + 250, (a.from + a.to) / 2, m(a.to - a.from));
+    if (240 * cm > (flip ? 22 : 44)) for (const a of layout.crossings) write((a.from + a.to) / 2, layout.rows[0].from + 50, m(a.to - a.from));
   }
 
   private tag(c: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {

@@ -79,3 +79,17 @@ aside { display: flex; flex-direction: column; gap: 14px; padding: 16px; overflo
 .busy::after { content: ''; display: block; width: 40%; height: 100%; background: var(--blue); animation: slide 1.4s infinite ease-in-out; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @media (prefers-reduced-motion: reduce) { .busy::after { animation: none; width: 100%; } }
+.check { display: flex; align-items: center; gap: 7px; }
+.notice { padding: 8px 10px; border-radius: 4px; background: #fff3dc; color: #6b4300; font-size: 13px; }
+.notice.red { background: #fdeaea; color: #94090f; font-weight: 600; }
+.faces { width: 100%; border-collapse: collapse; }
+.faces caption { padding-bottom: 4px; text-align: left; font-weight: 600; }
+.faces th { font-weight: 400; text-align: left; }
+.faces th, .faces td { padding: 4px 0; border-top: 1px solid #e3e8ec; }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.swatch { width: 22px; height: 13px; border: 1px solid #33475c; }
+.swatch.element { background: #e4ebf5; }
+.swatch.tete { background: #8fa3b8; }
+.swatch.palette { background: #b9dcc6; }
+.swatch.creux { background: #f6c56b; }

@@ -31,6 +31,7 @@ export function openPlan(scene: Scene, name: string, unit = POINT): Project {
     statedArea: stated?.m2 ?? null,
     items: [],
     removed: [],
+    zones: [],
   };
   return readPlan(scene, project, true);
 }
