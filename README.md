@@ -22,8 +22,10 @@ Elle est publique, mais les plans ouverts restent sur l'ordinateur.
 2. Contrôle l'échelle sur une cote connue.
 3. Masque les calques inutiles, ou corrige leur rôle.
 4. Tranche chaque point rouge. L'implantation reste verrouillée tant qu'il en reste un.
-5. Trace une zone sur le plan validé : elle se remplit de gondoles. Règle le sens, les allées et les faces en palettes.
-6. Exporte le plan et ses zones : le fichier `.storemaker` se rouvre sur un autre ordinateur, sans le PDF.
+5. Garde, retire ou refuse les gondoles murales proposées le long du contour.
+6. Trace l'allée centrale et les zones à remplir, et nomme-les. Les angles s'aimantent sur les meubles et les gondoles posées (Alt pour l'éviter).
+7. Règle le sens, les allées et les faces en palettes de chaque zone.
+8. Exporte le plan et ses zones : le fichier `.storemaker` se rouvre sur un autre ordinateur, sans le PDF.
 
 ## Développer
 
@@ -38,7 +40,7 @@ npm run build   # dist/index.html, une page autonome qui s'ouvre d'un double-cli
 | --- | --- |
 | `src/core` | Format interne du plan, reconnaissance, validation, fichier `.storemaker`. Ne dépend pas de l'écran. |
 | `src/core/detect` | Une reconnaissance par fichier : poteaux, issues, meubles, contour, textes. |
-| `src/core/layout` | Calepinage : `solve.ts` place rangées et allées, `layout.ts` applique les règles, `zones.ts` fait le lien avec le plan. |
+| `src/core/layout` | Calepinage : `solve.ts` place rangées et allées, `layout.ts` applique les règles, `walls.ts` garnit les murs, `attract.ts` aimante le tracé, `zones.ts` fait le lien avec le plan. |
 | `src/pdf` | Conversion d'un PDF vers le format interne. Un lecteur DWG viendra à côté. |
 | `src/app` | L'écran, et le moteur qui tourne en arrière-plan. |
 

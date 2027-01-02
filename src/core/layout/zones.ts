@@ -1,13 +1,18 @@
 import type { Pt, Rect } from '../geometry.ts';
 import { isValidated, type Project } from '../project.ts';
-import { layOut, RULES, type Layout, type Side } from './layout.ts';
+import { layOut, many, meet, RULES, type Layout, type Notice, type Side } from './layout.ts';
 
 /** Sens des rangées sur la page. */
 export type Direction = 'horizontal' | 'vertical';
 
+/** Une zone à remplir de gondoles, ou l'allée centrale à laisser libre. */
+export type ZoneKind = 'gondoles' | 'allee';
+
 /** Un rectangle tracé sur le plan validé, à remplir de gondoles. Coordonnées en unités de page. */
 export interface Zone extends Rect {
   id: string;
+  name: string;
+  kind: ZoneKind;
   direction: Direction;
   /** Largeurs d'allées, en centimètres. */
   aisle: number;
@@ -25,9 +30,18 @@ export interface Planted {
   toPage: (r: Rect) => Rect;
 }
 
-export function newZone(p: Project, r: Rect, direction: Direction): { project: Project; id: string } {
+/** Premier nom libre : « Zone 3 », « Allée centrale 2 ». */
+function freeName(p: Project, kind: ZoneKind): string {
+  const taken = new Set(p.zones.map((z) => z.name));
+  for (let n = 1; ; n++) {
+    const name = kind === 'allee' ? (n > 1 ? `Allée centrale ${n}` : 'Allée centrale') : `Zone ${n}`;
+    if (!taken.has(name)) return name;
+  }
+}
+
+export function newZone(p: Project, r: Rect, direction: Direction, kind: ZoneKind = 'gondoles'): { project: Project; id: string } {
   const id = `z${p.zones.reduce((n, z) => Math.max(n, Number(z.id.slice(1)) || 0), 0) + 1}`;
-  const zone: Zone = { ...ordered(r), id, direction, aisle: RULES.aisle, cross: RULES.cross, sides: true, pallets: [] };
+  const zone: Zone = { ...ordered(r), id, name: freeName(p, kind), kind, direction, aisle: RULES.aisle, cross: RULES.cross, sides: true, pallets: [] };
   return { id, project: { ...p, zones: [...p.zones, zone] } };
 }
 
@@ -40,6 +54,9 @@ export function editZone(p: Project, id: string, v: Partial<Omit<Zone, 'id'>>): 
     zones: p.zones.map((z) => {
       if (z.id !== id) return z;
       const next = { ...z, ...v };
+      // Un nom donné d'office suit le type ; un nom choisi reste.
+      if (v.kind && v.kind !== z.kind && /^(Zone|Allée centrale)( \d+)?$/.test(z.name)) next.name = freeName(p, v.kind);
+      next.name = next.name.trim() || z.name;
       return { ...next, ...ordered(next), aisle: Math.max(RULES.aisle, Math.round(next.aisle)), cross: Math.max(RULES.cross, Math.round(next.cross)) };
     }),
   };
@@ -47,41 +64,70 @@ export function editZone(p: Project, id: string, v: Partial<Omit<Zone, 'id'>>): 
 
 export const removeZone = (p: Project, id: string): Project => ({ ...p, zones: p.zones.filter((z) => z.id !== id) });
 
-/** Calcule l'implantation d'une zone ; rien tant que le plan n'est pas validé. */
-export function plant(p: Project, z: Zone): Planted | null {
-  if (!isValidated(p)) return null;
+/** Dernier calcul de chaque zone : renommer une zone ou régler sa voisine ne refait pas tout. */
+const known = new Map<string, { key: string; layout: Layout }>();
+
+/**
+ * Calcule toutes les zones ; rien tant que le plan n'est pas validé. Chaque zone laisse
+ * un passage autour des gondoles de celles tracées avant elle, et n'entre pas dans l'allée centrale.
+ */
+export function plantAll(p: Project): Map<string, Planted> {
+  const out = new Map<string, Planted>();
+  if (!isValidated(p)) return out;
   const cm = p.scale * 100;
-  const flip = z.direction === 'vertical';
-  const point = (q: Pt): Pt => {
-    const x = (q.x - z.x0) * cm, y = (q.y - z.y0) * cm;
-    return flip ? { x: y, y: x } : { x, y };
-  };
-  const rect = (r: Rect): Rect => {
-    const a = point({ x: r.x0, y: r.y0 }), b = point({ x: r.x1, y: r.y1 });
-    return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
-  };
-  const size = rect(z);
-  const pallets = new Set(z.pallets);
-  const layout = layOut({
-    length: size.x1,
-    width: size.y1,
-    posts: p.items.filter((i) => i.kind === 'poteau').map(rect),
-    obstacles: p.items.filter((i) => i.kind !== 'poteau').map(rect),
-    outline: p.outline.map(point),
-    aisle: z.aisle,
-    cross: z.cross,
-    sides: z.sides,
-    pallet: (row, side) => pallets.has(faceKey(row, side)),
-  });
-  const overlap = p.zones.some((o) => o.id !== z.id && o.x0 < z.x1 && z.x0 < o.x1 && o.y0 < z.y1 && z.y0 < o.y1);
-  if (overlap) layout.notices.unshift({ level: 'rouge', text: 'Cette zone en recouvre une autre : des gondoles se superposent.' });
-  return {
-    layout,
-    toPage: (r) => {
+  const placed: Rect[] = [];
+  const aisles = p.zones.filter((z) => z.kind === 'allee');
+  for (const z of p.zones) {
+    const flip = z.direction === 'vertical' && z.kind === 'gondoles';
+    const point = (q: Pt): Pt => {
+      const x = (q.x - z.x0) * cm, y = (q.y - z.y0) * cm;
+      return flip ? { x: y, y: x } : { x, y };
+    };
+    const rect = (r: Rect): Rect => {
+      const a = point({ x: r.x0, y: r.y0 }), b = point({ x: r.x1, y: r.y1 });
+      return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+    };
+    const toPage = (r: Rect): Rect => {
       const q = flip ? { x0: r.y0, y0: r.x0, x1: r.y1, y1: r.x1 } : r;
       return { x0: z.x0 + q.x0 / cm, y0: z.y0 + q.y0 / cm, x1: z.x0 + q.x1 / cm, y1: z.y0 + q.y1 / cm };
-    },
-  };
+    };
+    const size = rect(z);
+    const posts = p.items.filter((i) => i.kind === 'poteau').map(rect);
+    if (z.kind === 'allee') {
+      out.set(z.id, { layout: centralAisle(size, posts), toPage });
+      continue;
+    }
+    const input = {
+      length: size.x1,
+      width: size.y1,
+      posts,
+      obstacles: [...p.items.filter((i) => i.kind !== 'poteau'), ...placed].map(rect),
+      reserved: aisles.map(rect),
+      setback: p.walls?.on === false ? RULES.bareSetback : RULES.setback,
+      outline: p.outline.map(point),
+      aisle: z.aisle,
+      cross: z.cross,
+      sides: z.sides,
+      pallets: z.pallets,
+    };
+    const key = JSON.stringify(input);
+    const last = known.get(z.id);
+    const layout = last?.key === key ? last.layout : layOut(input);
+    known.set(z.id, { key, layout });
+    out.set(z.id, { layout, toPage });
+    placed.push(...layout.rows.flatMap((r) => r.runs).map(toPage));
+  }
+  return out;
+}
+
+/** L'allée centrale reste vide : on vérifie seulement sa largeur et ses poteaux. */
+function centralAisle(size: Rect, posts: Rect[]): Layout {
+  const exposed = posts.filter((q) => meet(q, size));
+  const wide = Math.min(size.x1, size.y1);
+  const notices: Notice[] = [];
+  if (exposed.length) notices.push({ level: 'rouge', text: `${many(exposed.length, 'poteau se trouve', 'poteaux se trouvent')} dans l’allée centrale. Ajuste ses bords.` });
+  if (Math.abs(wide - RULES.centralAisle) > 5) notices.push({ level: 'orange', text: `Largeur de ${(wide / 100).toFixed(2).replace('.', ',')} m, au lieu des 12 m prévus.` });
+  return { rows: [], pieces: [], aisles: [], crossings: [], dropped: 0, exposed, notices };
 }
 
 export interface Tally {

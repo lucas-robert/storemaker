@@ -1,9 +1,19 @@
 import { centre, dist, nearestOnSegment, type Pt, type Rect } from '../core/geometry.ts';
+import { attract } from '../core/layout/attract.ts';
+import type { WallPiece } from '../core/layout/walls.ts';
 import type { Planted, Zone } from '../core/layout/zones.ts';
 import type { Item, Project } from '../core/project.ts';
 import type { View } from './messages.ts';
 
-export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'fixe' | 'mur' | 'contour' | 'zone';
+export type Tool = 'choisir' | 'mesurer' | 'poteau' | 'issue' | 'fixe' | 'mur' | 'contour' | 'zone' | 'allee';
+
+/** Ce que montre l'étape d'implantation. */
+export interface Planting {
+  zones: ShownZone[];
+  walls: WallPiece[];
+  /** Vrai tant que les murales ne sont qu'une proposition. */
+  draft: boolean;
+}
 
 /** Une zone et ce que le moteur y a posé. */
 export interface ShownZone {
@@ -16,7 +26,7 @@ export interface ViewEvents {
   snap(at: Pt, reach: number): Promise<Pt | null>;
   select(id: string | null): void;
   place(id: string, r: Rect): void;
-  create(kind: 'poteau' | 'issue' | 'fixe' | 'mur' | 'zone', r: Rect): void;
+  create(kind: 'poteau' | 'issue' | 'fixe' | 'mur' | 'zone' | 'allee', r: Rect): void;
   outline(p: Pt[]): void;
   measured(a: Pt, b: Pt): void;
 }
@@ -42,7 +52,10 @@ export class PlanView {
   private whole: { bitmap: ImageBitmap; view: View; ratio: number } | null = null;
   private project: Project | null = null;
   /** Zones à l'écran pendant l'implantation ; les éléments du plan ne se modifient plus alors. */
-  private zones: ShownZone[] | null = null;
+  private planting: Planting | null = null;
+  /** Angles du mobilier dessiné par l'architecte, pour l'aimant. */
+  private corners0 = new Float32Array();
+  private caught: Pt | null = null;
   private page = { width: 1, height: 1 };
   private selected: string | null = null;
   private tool: Tool = 'choisir';
@@ -72,14 +85,34 @@ export class PlanView {
     this.image = this.whole = null;
   }
 
-  show(project: Project, selected: string | null, tool: Tool, zones: ShownZone[] | null) {
-    this.zones = zones;
+  show(project: Project, selected: string | null, tool: Tool, planting: Planting | null) {
+    this.planting = planting;
+    this.caught = null;
     if (tool !== this.tool) this.points = [];
     this.project = project;
     this.selected = selected;
     this.tool = tool;
     this.over.style.cursor = tool === 'choisir' ? 'grab' : 'crosshair';
     this.paint();
+  }
+
+  /** Mobilier d'origine sur lequel aimanter les zones. */
+  magnets(corners: Float32Array<ArrayBuffer>) {
+    this.corners0 = corners;
+  }
+
+  /** Aimante l'angle d'une zone sur les meubles, les gondoles posées et le contour. */
+  private magnet(p: Pt, e: PointerEvent, own: string | null): Pt {
+    this.caught = null;
+    if (e.altKey || !this.planting || !this.project) return p;
+    const rects: Rect[] = [
+      ...this.project.items.filter((i) => i.kind === 'fixe' || i.kind === 'mur'),
+      ...this.planting.walls,
+      ...this.planting.zones.flatMap(({ zone, planted: { layout, toPage } }) => (zone.id === own ? [] : zone.kind === 'allee' ? [zone] : layout.rows.flatMap((r) => r.runs).map(toPage))),
+    ];
+    const { at, caught } = attract(p, rects, this.corners0, 10 / this.view.k);
+    if (caught) this.caught = at;
+    return at;
   }
 
   /** Redessine le fond, par exemple quand un calque change. */
@@ -172,7 +205,7 @@ export class PlanView {
   }
 
   /** Ce qui se choisit et se modifie en ce moment. */
-  private boxes = (): (Rect & { id: string })[] => this.zones?.map((z) => z.zone) ?? this.project?.items ?? [];
+  private boxes = (): (Rect & { id: string })[] => (this.planting ? [...this.planting.zones.map((z) => z.zone), ...(this.planting.draft ? [] : this.planting.walls.map((w, i) => ({ ...w, id: `m${i}` })))] : (this.project?.items ?? []));
 
   private hit(s: Pt): (Rect & { id: string }) | null {
     let best: (Rect & { id: string }) | null = null, size = Infinity;
@@ -195,6 +228,7 @@ export class PlanView {
     { x: r.x0, y: r.y1 },
   ];
 
+  private draws = () => this.tool === 'zone' || this.tool === 'allee';
   private editsOutline = () => this.tool === 'choisir' && this.selected === 'contour';
 
   private down(e: PointerEvent) {
@@ -213,7 +247,8 @@ export class PlanView {
       return;
     }
     if (this.tool !== 'choisir') {
-      this.drag = { kind: 'new', from: p, now: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } };
+      const q = this.draws() ? this.magnet(p, e, null) : p;
+      this.drag = { kind: 'new', from: q, now: { x0: q.x, y0: q.y, x1: q.x, y1: q.y } };
       return;
     }
     if (this.editsOutline()) {
@@ -224,7 +259,7 @@ export class PlanView {
       }
     }
     const current = this.boxes().find((i) => i.id === this.selected);
-    if (current) {
+    if (current && !current.id.startsWith('m')) {
       const c = this.corners(current);
       const k = c.findIndex((q) => dist(this.toScreen(q), s) < GRIP + 3);
       const r = this.screenRect(current);
@@ -235,7 +270,7 @@ export class PlanView {
     }
     const item = this.hit(s);
     // Une zone remplit souvent l'écran : la glisser déplace le plan, ses coins la redimensionnent.
-    if (item && item.id === this.selected && !this.zones) this.drag = { kind: 'move', id: item.id, from: p, start: item, now: item };
+    if (item && item.id === this.selected && !this.planting) this.drag = { kind: 'move', id: item.id, from: p, start: item, now: item };
     else this.drag = pan;
   }
 
@@ -244,6 +279,10 @@ export class PlanView {
     this.cursor = p;
     const d = this.drag;
     if (!d) {
+      if (this.draws()) {
+        this.magnet(p, e, null);
+        this.paint();
+      }
       if (this.tool === 'choisir') this.over.style.cursor = this.hit(s) ? 'pointer' : 'grab';
       if (this.points.length) this.paint();
       return;
@@ -256,8 +295,13 @@ export class PlanView {
     } else if (d.kind === 'move') {
       const dx = p.x - d.from.x, dy = p.y - d.from.y;
       d.now = { x0: d.start.x0 + dx, y0: d.start.y0 + dy, x1: d.start.x1 + dx, y1: d.start.y1 + dy };
-    } else if (d.kind === 'grip') d.now = { x0: d.fixed.x, y0: d.fixed.y, x1: p.x, y1: p.y };
-    else if (d.kind === 'new') d.now = { x0: d.from.x, y0: d.from.y, x1: p.x, y1: p.y };
+    } else if (d.kind === 'grip') {
+      const q = this.planting ? this.magnet(p, e, d.id) : p;
+      d.now = { x0: d.fixed.x, y0: d.fixed.y, x1: q.x, y1: q.y };
+    } else if (d.kind === 'new') {
+      const q = this.draws() ? this.magnet(p, e, null) : p;
+      d.now = { x0: d.from.x, y0: d.from.y, x1: q.x, y1: q.y };
+    }
     else d.points[d.index] = this.square(d.points, d.index, p);
     this.paint();
   }
@@ -273,6 +317,7 @@ export class PlanView {
   private up() {
     const d = this.drag;
     this.drag = null;
+    this.caught = null;
     if (!d || !this.project) return;
     if (d.kind === 'pan') {
       if (d.moved) return;
@@ -281,7 +326,7 @@ export class PlanView {
       else if (this.tool === 'contour') this.corner(s);
       else {
         const item = this.hit(s);
-        const edge = !item && !this.zones && this.nearOutline(s) !== null;
+        const edge = !item && !this.planting && this.nearOutline(s) !== null;
         this.on.select(item?.id ?? (edge ? 'contour' : null));
       }
     } else if (d.kind === 'move') {
@@ -294,7 +339,7 @@ export class PlanView {
 
   private create(r: Rect) {
     const kind = this.tool;
-    if (kind !== 'poteau' && kind !== 'issue' && kind !== 'fixe' && kind !== 'mur' && kind !== 'zone') return;
+    if (kind !== 'poteau' && kind !== 'issue' && kind !== 'fixe' && kind !== 'mur' && kind !== 'zone' && kind !== 'allee') return;
     const u = 1 / this.project!.scale;
     const small = Math.hypot(r.x1 - r.x0, r.y1 - r.y0) * this.view.k < 6;
     if (small && kind !== 'poteau' && kind !== 'issue') return;
@@ -378,8 +423,19 @@ export class PlanView {
     c.textBaseline = 'middle';
     this.paintOutline(c, p);
     for (const i of p.items) this.paintItem(c, i);
-    for (const z of this.zones ?? []) this.paintZone(c, z);
+    if (this.planting) {
+      this.paintWalls(c, this.planting);
+      for (const z of this.planting.zones) this.paintZone(c, z);
+    }
     this.paintDraft(c, p);
+    if (this.caught) {
+      const s = this.toScreen(this.caught);
+      c.beginPath();
+      c.arc(s.x, s.y, 7, 0, 7);
+      c.strokeStyle = '#c2187a';
+      c.lineWidth = 3;
+      c.stroke();
+    }
   }
 
   private path(c: CanvasRenderingContext2D, pts: Pt[], close: boolean) {
@@ -451,11 +507,30 @@ export class PlanView {
     }
   }
 
+  private paintWalls(c: CanvasRenderingContext2D, { walls, draft }: Planting) {
+    const run = this.selected?.startsWith('m') ? walls[Number(this.selected.slice(1))]?.run : undefined;
+    c.setLineDash(draft ? [3, 2] : []);
+    for (const [i, w] of walls.entries()) {
+      const r = this.screenRect(w);
+      const on = w.run === run;
+      c.fillStyle = w.cut ? '#f6c56b' : '#d9cdea';
+      c.strokeStyle = on ? '#1d47c4' : '#54407a';
+      c.lineWidth = on ? (`m${i}` === this.selected ? 4 : 2) : 1;
+      c.fillRect(r.x, r.y, r.w, r.h);
+      c.strokeRect(r.x, r.y, r.w, r.h);
+    }
+    c.setLineDash([]);
+  }
+
   private paintZone(c: CanvasRenderingContext2D, { zone, planted: { layout, toPage } }: ShownZone) {
     const on = zone.id === this.selected;
     const box: Rect = this.drag?.kind === 'grip' && this.drag.id === zone.id ? this.drag.now : zone;
     const b = this.screenRect(box);
     const moving = box !== zone;
+    if (zone.kind === 'allee') {
+      c.fillStyle = '#1d47c414';
+      c.fillRect(b.x, b.y, b.w, b.h);
+    }
     if (!moving) {
       c.lineWidth = 1;
       for (const p of layout.pieces) {
@@ -480,6 +555,7 @@ export class PlanView {
     c.setLineDash([8, 5]);
     c.strokeRect(b.x, b.y, b.w, b.h);
     c.setLineDash([]);
+    if (Math.max(Math.abs(b.w), Math.abs(b.h)) > 60) this.tag(c, zone.name, Math.min(b.x, b.x + b.w) + 4, Math.min(b.y, b.y + b.h) - 12, '#1d47c4');
     if (on) for (const q of this.corners(box)) this.grip(c, this.toScreen(q));
   }
 

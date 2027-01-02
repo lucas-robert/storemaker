@@ -5,13 +5,14 @@ import {
 } from '../core/project.ts';
 import { exitWidth } from '../core/detect/exits.ts';
 import type { Side } from '../core/layout/layout.ts';
-import { editZone, faceKey, newZone, plant, removeZone, tally, type Direction, type Planted, type Tally, type Zone } from '../core/layout/zones.ts';
+import { editZone, faceKey, newZone, plantAll, removeZone, tally, type Direction, type Tally, type Zone, type ZoneKind } from '../core/layout/zones.ts';
+import { plantWalls, type Keep, type WallPiece } from '../core/layout/walls.ts';
 import { ROLES, SHOWN, type Role } from '../core/roles.ts';
 import type { Layer } from '../core/scene.ts';
 import { Engine } from './engine.ts';
 import { el } from './dom.ts';
 import type { Opened } from './messages.ts';
-import { PlanView, type ShownZone, type Tool } from './view.ts';
+import { PlanView, type Planting, type ShownZone, type Tool } from './view.ts';
 
 type Step = 'echelle' | 'calques' | 'verifier' | 'implanter';
 
@@ -56,7 +57,7 @@ const view = new PlanView({
   },
   place: (id, r) => change(project!.zones.some((z) => z.id === id) ? editZone(project!, id, r) : place(project!, id, r)),
   create(kind, r) {
-    if (kind === 'zone') return void createZone(ordered(r));
+    if (kind === 'zone' || kind === 'allee') return void createZone(ordered(r), kind === 'allee' ? 'allee' : 'gondoles');
     const made = add(project!, { ...r, ...ordered(r), kind, name: '', up: kind === 'issue' ? 2 : null });
     selected = made.id;
     tool = 'choisir';
@@ -77,32 +78,67 @@ const view = new PlanView({
 const ordered = (r: Rect): Rect => ({ x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1), x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1) });
 
 /** Les rangées prennent d'office le sens de celles du plan d'origine. */
-async function createZone(r: Rect) {
+async function createZone(r: Rect, kind: ZoneKind) {
   tool = 'choisir';
   try {
     const direction = await engine.ask<Direction>({ type: 'direction', roles: project!.roles, rect: r });
-    const made = newZone(project!, r, direction);
+    const made = newZone(project!, r, direction, kind);
     selected = made.id;
     change(made.project);
+    // Le nom est prêt à être remplacé, sans clic de plus.
+    (document.getElementById('nom-zone') as HTMLInputElement | null)?.select();
   } catch (e) {
     error = (e as Error).message;
     render();
   }
 }
 
-let plantedFor: Project | null = null;
-let planted = new Map<string, Planted>();
+let shownFor: Project | null = null;
+let shownNow: Planting = { zones: [], walls: [], draft: false };
+/** Portes et RIA lus sur le plan, le temps que l'utilisateur réponde pour les murs. */
+let keeps: Keep[] = [];
 
-/** Implantation de toutes les zones, recalculée seulement quand le projet change. */
-function shownZones(p: Project): ShownZone[] {
-  if (plantedFor !== p) {
-    planted = new Map(p.zones.flatMap((z) => {
-      const done = plant(p, z);
-      return done ? [[z.id, done] as const] : [];
-    }));
-    plantedFor = p;
+/** Tout ce qui est implanté, recalculé seulement quand le projet change. */
+function planting(p: Project): Planting {
+  if (shownFor !== p) {
+    const done = plantAll(p);
+    shownNow = {
+      zones: p.zones.flatMap((zone) => (done.has(zone.id) ? [{ zone, planted: done.get(zone.id)! }] : [])),
+      walls: plantWalls(p, p.walls ?? { on: true, keep: keeps, skip: [] }),
+      draft: !p.walls,
+    };
+    shownFor = p;
   }
-  return p.zones.flatMap((zone) => (planted.has(zone.id) ? [{ zone, planted: planted.get(zone.id)! }] : []));
+  return shownNow;
+}
+
+async function enterPlanting() {
+  tool = 'choisir';
+  selected = null;
+  if (!project!.walls) {
+    keeps = await engine.ask<Keep[]>({ type: 'keeps' });
+    shownFor = null;
+  }
+  step = 'implanter';
+  render();
+  await loadMagnets();
+}
+
+/** L'aimant ne connaît que le mobilier affiché : on ne s'accroche pas à un trait invisible. */
+async function loadMagnets() {
+  const p = project!;
+  view.magnets(await engine.ask({ type: 'corners', roles: p.roles, shown, scale: p.scale, rect: bounds(p.outline) }));
+}
+
+const answerWalls = (on: boolean) => {
+  selected = null;
+  change({ ...project!, walls: project!.walls ? { ...project!.walls, on } : { on, keep: keeps, skip: [] } });
+};
+
+function dropWalls(list: WallPiece[]) {
+  selected = null;
+  const w = project!.walls!;
+  change({ ...project!, walls: { ...w, skip: [...w.skip, ...list.map((r) => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 }))] } });
 }
 
 /** Remplace le projet en gardant de quoi annuler. */
@@ -243,7 +279,7 @@ function render() {
   if (!project) root.replaceChildren(welcome());
   else {
     root.replaceChildren(header(project), el('main', {}, panel(project), plan()));
-    view.show(project, selected, tool, step === 'implanter' ? shownZones(project) : null);
+    view.show(project, selected, tool, step === 'implanter' ? planting(project) : null);
     root.querySelector('aside')!.scrollTop = scroll;
   }
   if (keep) {
@@ -291,6 +327,7 @@ function header(p: Project) {
             disabled: s.id === 'implanter' && !ready,
             title: s.id === 'implanter' && !ready ? 'Le plan doit d’abord être validé' : '',
             onclick: () => {
+              if (s.id === 'implanter') return enterPlanting();
               step = s.id;
               tool = 'choisir';
               selected = null;
@@ -365,6 +402,7 @@ const original = () => shown.every(Boolean);
 
 function light(on: (i: number) => boolean) {
   shown = layers.map((_, i) => on(i));
+  if (step === 'implanter') void loadMagnets();
   render();
   void view.refresh();
 }
@@ -479,7 +517,7 @@ function checkPanel(p: Project) {
         ),
       );
     }),
-    isValidated(p) ? el('button', { className: 'main', onclick: () => { step = 'implanter'; selected = null; render(); } }, 'Continuer vers l’implantation') : null,
+    isValidated(p) ? el('button', { className: 'main', onclick: enterPlanting }, 'Continuer vers l’implantation') : null,
     !all.length ? el('button', { onclick: () => void exportPlan() }, 'Exporter le plan nettoyé') : null,
   ];
 }
@@ -557,27 +595,68 @@ function dropZone(id: string) {
   change(removeZone(project!, id));
 }
 
+/** Première question de l'implantation : les murs d'abord, les zones ensuite. */
+function wallQuestion(walls: WallPiece[]) {
+  return [
+    el('h2', {}, 'Garnir les murs ?'),
+    walls.length
+      ? el('p', {}, 'L’outil propose ', el('b', {}, count(walls.length, 'élément')), ' de gondole murale de 50 cm le long du contour, en violet sur le plan, avec 2,40 m de passage devant.')
+      : el('p', {}, 'Aucune gondole murale ne tient le long du contour.'),
+    el('p', { className: 'soft' }, 'Les issues, les portes et les RIA écrits sur le plan restent dégagés. Vérifie les autres, ainsi que la ligne de caisses : tu pourras retirer un élément ou un pan entier.'),
+    walls.length ? el('button', { className: 'main', onclick: () => answerWalls(true) }, 'Oui, garnir les murs') : null,
+    el('button', { onclick: () => answerWalls(false) }, 'Non, laisser les murs libres'),
+  ];
+}
+
+function wallCard(p: Project, walls: WallPiece[]) {
+  const at = selected?.startsWith('m') ? walls[Number(selected.slice(1))] : undefined;
+  const run = at ? walls.filter((w) => w.run === at.run) : [];
+  return el(
+    'div',
+    { className: 'card' },
+    el('label', { className: 'check' }, el('input', { type: 'checkbox', id: 'murs', checked: p.walls!.on, onchange: () => answerWalls(!p.walls!.on) }), el('b', {}, 'Gondoles murales')),
+    p.walls!.on ? el('p', {}, `${count(walls.length, 'élément')} le long des murs.`, at ? '' : ' Clique sur l’un d’eux pour le retirer.') : null,
+    at
+      ? el(
+          'div',
+          { className: 'row' },
+          el('button', { onclick: () => dropWalls([at]) }, 'Retirer cet élément'),
+          run.length > 1 ? el('button', { onclick: () => dropWalls(run) }, `Retirer le pan (${run.length})`) : null,
+        )
+      : null,
+    p.walls!.on && p.walls!.skip.length ? el('button', { onclick: () => { selected = null; change({ ...p, walls: { ...p.walls!, skip: [] } }); } }, 'Remettre tous les éléments retirés') : null,
+  );
+}
+
 function plantPanel(p: Project) {
-  const all = shownZones(p);
-  const now = all.find((z) => z.zone.id === selected);
-  const sums = all.map((z) => tally(z.planted.layout));
+  const { zones, walls, draft } = planting(p);
+  if (draft) return wallQuestion(walls);
+  const now = zones.find((z) => z.zone.id === selected);
+  const shelves = zones.filter((z) => z.zone.kind === 'gondoles');
+  const sums = shelves.map((z) => tally(z.planted.layout));
   const total = sums.reduce((a, t) => ({ rows: a.rows + t.rows, elements: a.elements + t.elements, heads: a.heads + t.heads, cut: a.cut + t.cut, dropped: a.dropped + t.dropped, narrow: a.narrow + t.narrow, pallets: a.pallets + t.pallets }), { rows: 0, elements: 0, heads: 0, cut: 0, dropped: 0, narrow: 0, pallets: 0 });
   return [
     el('h2', {}, 'Implanter'),
     el('p', {}, 'Trace un rectangle sur le plan : il se remplit de gondoles. Les rangées vont d’un bout à l’autre de la zone, arrête-la donc au bord des allées qui l’entourent.'),
     el('button', { className: 'main', ariaPressed: String(tool === 'zone'), onclick: () => setTool('zone') }, tool === 'zone' ? 'Dessine la zone sur le plan' : 'Tracer une zone'),
-    now ? zoneCard(now) : all.length ? el('p', { className: 'soft' }, 'Clique sur une zone pour la régler.') : null,
-    all.length > 1
-      ? el('div', { className: 'card' }, el('h3', {}, `Total des ${all.length} zones`), ...summary(total))
+    el('button', { ariaPressed: String(tool === 'allee'), onclick: () => setTool('allee') }, tool === 'allee' ? 'Dessine l’allée sur le plan' : 'Tracer l’allée centrale'),
+    now ? zoneCard(now) : null,
+    zones.length
+      ? el('div', {}, el('h3', {}, 'Zones'), el('ul', { className: 'list' }, ...zones.map(({ zone, planted }) =>
+          el('li', {}, el('button', { className: 'pick', ariaPressed: String(zone.id === selected), onclick: () => { selected = zone.id === selected ? null : zone.id; render(); } }, el('span', {}, zone.name), el('span', { className: 'soft' }, zone.kind === 'allee' ? 'allée centrale' : count(tally(planted.layout).elements, 'élément')))))))
       : null,
-    all.length ? legend() : null,
+    wallCard(p, walls),
+    shelves.length > 1 || (shelves.length && walls.length)
+      ? el('div', { className: 'card' }, el('h3', {}, 'Total'), ...summary(total), walls.length ? el('p', {}, `Avec les murs : ${count(total.elements + walls.length, 'élément')}.`) : null)
+      : null,
+    shelves.length ? legend() : null,
     el('button', { onclick: () => void exportPlan() }, 'Exporter le plan et ses zones'),
   ];
 }
 
 function legend() {
   const line = (name: string, text: string) => el('li', {}, el('span', { className: `swatch ${name}` }), text);
-  return el('ul', { className: 'legend', ariaLabel: 'Légende' }, line('element', 'Élément'), line('tete', 'Tête de gondole'), line('palette', 'Palettes, 80 cm'), line('creux', 'Moins profond, devant un poteau'));
+  return el('ul', { className: 'legend', ariaLabel: 'Légende' }, line('element', 'Élément'), line('tete', 'Tête de gondole'), line('palette', 'Palettes, 80 cm'), line('mural', 'Gondole murale'), line('creux', 'Moins profond, devant un poteau'));
 }
 
 function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
@@ -598,29 +677,37 @@ function zoneCard({ zone: z, planted: { layout } }: ShownZone) {
   return el(
     'div',
     { className: 'card' },
-    el('h3', {}, `Zone ${z.id.slice(1)} : ${fr((z.x1 - z.x0) * project!.scale, 1)} × ${fr((z.y1 - z.y0) * project!.scale, 1)} m`),
+    el('label', { className: 'field' }, 'Nom', el('input', { type: 'text', id: 'nom-zone', size: 20, maxLength: 60, defaultValue: z.name, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }, onchange: (e: Event) => {
+      const name = (e.target as HTMLInputElement).value;
+      setTimeout(() => set({ name }), 150);
+    } })),
+    el('label', { className: 'field' }, 'Type', el('select', { id: 'type-zone', onchange: (e: Event) => set({ kind: (e.target as HTMLSelectElement).value as ZoneKind }) },
+      el('option', { value: 'gondoles', selected: z.kind === 'gondoles' }, 'Gondoles'), el('option', { value: 'allee', selected: z.kind === 'allee' }, 'Allée centrale'))),
+    el('p', { className: 'soft' }, `${fr((z.x1 - z.x0) * project!.scale, 1)} × ${fr((z.y1 - z.y0) * project!.scale, 1)} m`),
     ...layout.notices.map((n) => el('p', { className: n.level === 'rouge' ? 'notice red' : 'notice', role: 'status' }, n.text)),
     ...(t.elements ? summary(t) : []),
     layout.aisles.length ? el('p', { className: 'soft' }, `Allées entre rangées : ${range(layout.aisles)}.`) : null,
     layout.crossings.length ? el('p', { className: 'soft' }, `${layout.crossings.length > 1 ? 'Allées transversales' : 'Allée transversale'} : ${range(layout.crossings)}.`) : null,
-    el('div', { className: 'row', role: 'group', ariaLabel: 'Sens des rangées' }, 'Rangées', way('horizontal', 'Horizontales'), way('vertical', 'Verticales')),
-    width('allee', 'Allée entre rangées, mini (m)', z.aisle, 'aisle'),
-    width('traverse', 'Allée transversale, mini (m)', z.cross, 'cross'),
-    el('p', { className: 'soft' }, 'Jamais moins de 1,80 m et 2,40 m. L’espace restant élargit les allées.'),
-    el('label', { className: 'check' }, el('input', { type: 'checkbox', id: 'bords', checked: z.sides, onchange: () => set({ sides: !z.sides }) }), 'La zone comprend une allée de chaque côté'),
-    layout.rows.length
-      ? el(
-          'table',
-          { className: 'faces' },
-          el('caption', {}, 'Faces en palettes (80 cm)'),
-          el('tbody', {}, ...layout.rows.map((_, i) =>
-            el('tr', {}, el('th', { scope: 'row' }, `Rangée ${i + 1}`), ...names.map(([side, label]) => {
-              const key = faceKey(i, side), on = z.pallets.includes(key);
-              return el('td', {}, el('label', { className: 'check' }, el('input', { type: 'checkbox', id: `face-${key}`, checked: on, ariaLabel: `Rangée ${i + 1}, face ${label} en palettes`, onchange: () => set({ pallets: on ? z.pallets.filter((k) => k !== key) : [...z.pallets, key] }) }), label));
-            })),
-          )),
-        )
-      : null,
+    ...(z.kind === 'allee' ? [el('p', { className: 'soft' }, 'Aucune gondole n’y est posée.')] : [
+      el('div', { className: 'row', role: 'group', ariaLabel: 'Sens des rangées' }, 'Rangées', way('horizontal', 'Horizontales'), way('vertical', 'Verticales')),
+      width('allee', 'Allée entre rangées, mini (m)', z.aisle, 'aisle'),
+      width('traverse', 'Allée transversale, mini (m)', z.cross, 'cross'),
+      el('p', { className: 'soft' }, 'Jamais moins de 1,80 m et 2,40 m. L’espace restant élargit les allées.'),
+      el('label', { className: 'check' }, el('input', { type: 'checkbox', id: 'bords', checked: z.sides, onchange: () => set({ sides: !z.sides }) }), 'La zone comprend une allée de chaque côté'),
+      layout.rows.length
+        ? el(
+            'table',
+            { className: 'faces' },
+            el('caption', {}, 'Faces en palettes (80 cm)'),
+            el('tbody', {}, ...layout.rows.map((_, i) =>
+              el('tr', {}, el('th', { scope: 'row' }, `Rangée ${i + 1}`), ...names.map(([side, label]) => {
+                const key = faceKey(i, side), on = z.pallets.includes(key);
+                return el('td', {}, el('label', { className: 'check' }, el('input', { type: 'checkbox', id: `face-${key}`, checked: on, ariaLabel: `Rangée ${i + 1}, face ${label} en palettes`, onchange: () => set({ pallets: on ? z.pallets.filter((k) => k !== key) : [...z.pallets, key] }) }), label));
+              })),
+            )),
+          )
+        : null,
+    ]),
     el('button', { onclick: () => dropZone(z.id) }, 'Supprimer la zone'),
   );
 }
@@ -632,7 +719,8 @@ const HINTS: Record<Tool, string> = {
   issue: 'Clique à l’endroit de l’issue.',
   fixe: 'Dessine le meuble en glissant d’un coin à l’autre.',
   mur: 'Dessine le mur en glissant d’un coin à l’autre.',
-  zone: 'Dessine la zone à remplir en glissant d’un coin à l’autre.',
+  zone: 'Dessine la zone à remplir en glissant d’un coin à l’autre. Les angles s’aimantent sur les meubles, maintiens Alt pour l’éviter.',
+  allee: 'Dessine l’allée centrale en glissant d’un coin à l’autre. Elle restera libre.',
   contour: 'Clique sur chaque angle de la surface de vente, double-clique pour finir. Glisse pour déplacer le plan.',
 };
 
@@ -646,7 +734,7 @@ function plan() {
     el('button', { onclick: () => view.fit(project!.outline.length ? bounds(project!.outline) : undefined) }, 'Tout voir'),
     el('button', { ariaPressed: String(original()), onclick: () => (original() ? light((i) => SHOWN.has(project!.roles[i])) : light(() => true)) }, 'Plan d’origine'),
     ...(step === 'verifier' ? [t('poteau', '+ Poteau'), t('issue', '+ Issue'), t('fixe', '+ Meuble fixe'), t('mur', '+ Mur'), t('contour', 'Contour')] : []),
-    ...(step === 'implanter' ? [t('zone', '+ Zone')] : []),
+    ...(step === 'implanter' && project!.walls ? [t('zone', '+ Zone'), t('allee', '+ Allée centrale')] : []),
   );
   view.root.querySelectorAll('.tools, .hint').forEach((n) => n.remove());
   view.root.append(tools);
@@ -668,6 +756,9 @@ window.addEventListener('keydown', (e) => {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && project.items.some((i) => i.id === selected)) {
     e.preventDefault();
     settle(selected!, remove);
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && step === 'implanter' && selected?.startsWith('m')) {
+    e.preventDefault();
+    dropWalls([planting(project).walls[Number(selected.slice(1))]]);
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && project.zones.some((z) => z.id === selected)) {
     e.preventDefault();
     dropZone(selected!);

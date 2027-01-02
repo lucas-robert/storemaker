@@ -75,8 +75,9 @@ export function load(data: Uint8Array): { project: Project; scene: Scene } {
     const n = pathCount(scene);
     const whole = cmdStart.length === n + 1 && cmdStart[n] === cmds.length && scene.coordStart[n] === coords.length;
     if (!whole || [scene.fill, scene.lineWidth, scene.layer, scene.clip].some((a) => a.length !== n)) throw new Error('longueurs');
-    // Les fichiers de l'étape 1 n'ont pas encore de zones.
-    return { project: { ...head.project, zones: head.project.zones ?? [] }, scene };
+    // Les fichiers plus anciens n'ont ni zones, ni noms de zones, ni gondoles murales.
+    const zones = (head.project.zones ?? []).map((z) => ({ ...z, name: z.name ?? `Zone ${z.id.slice(1)}`, kind: z.kind ?? 'gondoles' }));
+    return { project: { ...head.project, zones, walls: head.project.walls ?? null }, scene };
   } catch {
     throw new FileError('Le fond de plan de ce fichier est incomplet. Exporte-le à nouveau depuis l’ordinateur d’origine.');
   }

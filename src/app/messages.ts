@@ -15,6 +15,8 @@ export type Request =
   | { type: 'read'; id: number; project: Project; freshOutline: boolean }
   | { type: 'save'; id: number; project: Project }
   | { type: 'direction'; id: number; roles: Role[]; rect: Rect }
+  | { type: 'keeps'; id: number }
+  | { type: 'corners'; id: number; roles: Role[]; shown: boolean[]; scale: number; rect: Rect }
   | { type: 'snap'; id: number; at: Pt; reach: number }
   | { type: 'draw'; id: number; view: View; width: number; height: number; shown: boolean[] };
 

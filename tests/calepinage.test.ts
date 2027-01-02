@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Rect } from '../src/core/geometry.ts';
 import { currentDirection } from '../src/core/layout/direction.ts';
 import { layOut, RULES, type Layout, type LayoutInput } from '../src/core/layout/layout.ts';
-import { editZone, faceKey, newZone, plant, tally } from '../src/core/layout/zones.ts';
+import { editZone, faceKey, newZone, plantAll, tally, type Zone } from '../src/core/layout/zones.ts';
 import { load, save } from '../src/core/file.ts';
 import { confirm, doubts, type Project } from '../src/core/project.ts';
 import { openPlan } from '../src/core/readPlan.ts';
@@ -10,7 +10,7 @@ import { M, OX, OY, shop } from './plan.ts';
 
 /** Tailles en mètres, pour lire les essais comme un plan. */
 const zone = (length: number, width: number, v: Partial<LayoutInput> = {}): LayoutInput => ({
-  length: length * 100, width: width * 100, posts: [], obstacles: [], outline: [], aisle: 180, cross: 240, sides: true, pallet: () => false, ...v,
+  length: length * 100, width: width * 100, posts: [], obstacles: [], outline: [], aisle: 180, cross: 240, sides: true, pallets: [], reserved: [], setback: RULES.setback, ...v,
 });
 const cm = (v: number) => Math.round(v * 1000) / 10;
 const post = (x: number, y: number, size = 0.3): Rect => ({ x0: cm(x - size / 2), y0: cm(y - size / 2), x1: cm(x + size / 2), y1: cm(y + size / 2) });
@@ -79,7 +79,7 @@ describe('calepinage sans poteau', () => {
 
 describe('faces palettes', () => {
   it('creuse la face entière à 80 cm et élargit la tête', () => {
-    const z = zone(30, 45, { pallet: (r, s) => (r === 2 && s === 'b') || (r === 3 && s === 'a') });
+    const z = zone(30, 45, { pallets: ['2b', '3a'] });
     const l = layOut(z);
     check(z, l);
     const deep = l.pieces.filter((p) => p.pallet);
@@ -90,11 +90,10 @@ describe('faces palettes', () => {
   });
 
   it('vise 2,20 m devant les palettes, et prévient quand ça ne tient pas', () => {
-    const faces = (r: number, s: string) => r === 0 && s === 'b';
-    const wide = layOut(zone(15, 9.1, { pallet: faces }));
+    const wide = layOut(zone(15, 9.1, { pallets: ['0b'] }));
     expect(wide.rows).toHaveLength(2);
     expect(wide.aisles[0].to - wide.aisles[0].from).toBeGreaterThanOrEqual(220);
-    const tight = layOut(zone(15, 7.8, { pallet: faces }));
+    const tight = layOut(zone(15, 7.8, { pallets: ['0b'] }));
     expect(tight.notices[0].text).toMatch(/palettes/);
   });
 });
@@ -161,7 +160,7 @@ describe('poteaux', () => {
       for (let x = x0; x < length; x += px) for (let y = y0; y < width; y += py) posts.push(post(x, y + rnd(-0.05, 0.05), size));
       const ox = rnd(0, length), oy = rnd(0, width);
       const obstacles = k % 3 ? [] : [{ x0: ox * 100, y0: oy * 100, x1: (ox + 2) * 100, y1: (oy + 1) * 100 }];
-      const z = zone(length, width, { posts, obstacles, sides: k % 2 === 0, pallet: (r) => k % 5 === 0 && r === 1 });
+      const z = zone(length, width, { posts, obstacles, sides: k % 2 === 0, pallets: k % 5 ? [] : ['1a', '1b'] });
       const l = layOut(z);
       check(z, l);
       if (l.rows.length) planted++;
@@ -196,6 +195,8 @@ describe('murs et meubles fixes', () => {
   });
 });
 
+const plant = (p: Project, z: Zone) => plantAll(p).get(z.id) ?? null;
+
 describe('zones du projet', () => {
   const scene = shop();
   const raw = openPlan(scene, 'essai');
@@ -227,9 +228,38 @@ describe('zones du projet', () => {
     expect(editZone(project, id, { aisle: 100, cross: 200 }).zones[0]).toMatchObject({ aisle: 180, cross: 240 });
   });
 
-  it('signale deux zones qui se recouvrent', () => {
-    const { project } = newZone(newZone(ok, rect, 'vertical').project, rect, 'vertical');
-    expect(plant(project, project.zones[1])!.layout.notices[0].level).toBe('rouge');
+  it('ne superpose pas deux zones : la seconde laisse un passage autour de la première', () => {
+    const half = { ...rect, x1: OX + 18 * M };
+    let { project } = newZone(ok, half, 'vertical');
+    project = newZone(project, rect, 'vertical').project;
+    const all = plantAll(project);
+    const [a, b] = project.zones.map((z) => all.get(z.id)!).map((q) => q.layout.pieces.map(q.toPage));
+    expect(a.length && b.length).toBeGreaterThan(0);
+    const far = 1.78 * M;
+    expect(b.some((q) => a.some((r) => meet(q, { x0: r.x0 - far, y0: r.y0 - far, x1: r.x1 + far, y1: r.y1 + far })))).toBe(false);
+  });
+
+  it('nomme les zones et garde le nom choisi', () => {
+    let p = newZone(ok, rect, 'vertical').project;
+    p = newZone(p, rect, 'vertical', 'allee').project;
+    expect(p.zones.map((z) => z.name)).toEqual(['Zone 1', 'Allée centrale']);
+    p = editZone(p, 'z1', { name: ' Épicerie ' });
+    p = editZone(p, 'z1', { kind: 'allee' });
+    expect(p.zones[0].name).toBe('Épicerie');
+    expect(editZone(p, 'z1', { name: '  ' }).zones[0].name).toBe('Épicerie');
+  });
+
+  it('laisse l’allée centrale vide, et y signale un poteau', () => {
+    const aisle = { x0: OX + 14 * M, y0: rect.y0, x1: OX + 26 * M, y1: rect.y1 };
+    let p = newZone(ok, rect, 'horizontal').project;
+    p = newZone(p, aisle, 'vertical', 'allee').project;
+    const all = plantAll(p);
+    const g = all.get('z1')!;
+    expect(g.layout.pieces.length).toBeGreaterThan(20);
+    expect(g.layout.pieces.map(g.toPage).some((q) => meet(q, { x0: aisle.x0 + 0.1, y0: aisle.y0, x1: aisle.x1 - 0.1, y1: aisle.y1 }))).toBe(false);
+    const c = all.get('z2')!.layout;
+    expect(c.pieces).toEqual([]);
+    expect(c.notices.map((n) => n.level)).toEqual(['rouge']);
   });
 
   it('retrouve le sens des rayons dessinés par l’architecte', () => {
@@ -242,6 +272,8 @@ describe('zones du projet', () => {
     const { project, id } = newZone(ok, rect, 'vertical');
     const z = editZone(project, id, { pallets: [faceKey(1, 'a')] });
     expect(load(save(z, scene)).project.zones).toEqual(z.zones);
+    const bare = { ...z, zones: z.zones.map(({ name: _n, kind: _k, ...q }) => q) } as unknown as Project;
+    expect(load(save(bare, scene)).project.zones[0]).toMatchObject({ name: 'Zone 1', kind: 'gondoles' });
     const { zones: _, ...old } = ok;
     expect(load(save(old as Project, scene)).project.zones).toEqual([]);
   });

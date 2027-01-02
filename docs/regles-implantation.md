@@ -91,7 +91,11 @@ Pour l'allée devant des palettes, Lucas a dit que 2,20 était « plus sympa ».
 | On place d'abord le plus de rangées possible, puis on égalise les allées. Deux files de poteaux peuvent donc donner des allées un peu différentes de part et d'autre. | Décidé |
 | La zone comprend une allée de chaque côté des rangées (réglable). Aux bouts, les rangées vont jusqu'au bord de la zone. | À confirmer |
 | Autour des murs intérieurs, des issues et des meubles fixes, on garde 1,80. | Décidé |
-| Le long du contour, on garde 2,90 : 0,50 de gondole murale et 2,40 d'allée de pourtour. | À confirmer |
+| Le long du contour, on garde 2,90 : 0,50 de gondole murale et 2,40 d'allée de pourtour. Si l'utilisateur refuse les murales, on garde 2,40. | À confirmer |
+| Chaque zone a un nom, et un type : gondoles ou allée centrale. | Décidé |
+| Une zone « allée centrale » reste vide, et les autres zones n'y entrent pas. Un poteau s'y trouvant est signalé. | À confirmer |
+| Deux zones voisines gardent 1,80 entre leurs gondoles. La zone tracée en dernier s'adapte. | À confirmer |
+| Les angles d'une zone s'aimantent sur le mobilier existant et sur les gondoles déjà posées. | Décidé |
 
 ## 6. Zones du magasin
 
@@ -119,6 +123,10 @@ Les 2 m sont confirmés. « De chaque côté de chaque plot » est la lecture re
 | Règle | État |
 | --- | --- |
 | Profondeur de 0,50. | Décidé |
+| Avant d'implanter, l'outil propose de garnir les murs. L'utilisateur accepte, refuse, ou retire un élément ou un pan. | Décidé |
+| Les issues, les portes et les RIA restent dégagés : 1,00 de chaque côté d'une porte, 0,60 d'un RIA. Seuls ceux écrits sur le plan sont reconnus. | À confirmer |
+| Pas de murale à moins de 2,40 face à un meuble fixe, ni devant une caisse. | À confirmer |
+| Dans un angle, le mur le plus long est garni jusqu'au bout. | À confirmer |
 | Une murale porte la même famille que les gondoles au bout desquelles elle se trouve. | Décidé |
 
 ## 9. Éléments par famille
